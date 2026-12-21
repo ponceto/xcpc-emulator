@@ -1,3 +1,9 @@
+2026-12-21	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
+
+	* FDC emulation improved/fixed
+	* Some minor fixes (typos, ...)
+	* Debian packaging improved
+
 2026-08-07	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
 	* Compilation fixes (GLib + Gtk)
