@@ -25,10 +25,7 @@ build-essential
 devscripts
 debhelper
 fakeroot
-dh-make
-dh-exec
 equivs
-lintian
 autoconf
 autoconf-archive
 automake

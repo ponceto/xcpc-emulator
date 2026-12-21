@@ -104,8 +104,7 @@ build-appimage-arm64:
 build-debian-bookworm-amd64:
   image: debian:bookworm
   stage: build
-  dependencies:
-    - build-tarball
+  dependencies: []
   tags:
     - docker
     - amd64
@@ -119,12 +118,11 @@ build-debian-bookworm-amd64:
   artifacts:
     name: "xcpc-debian-bookworm-amd64"
     paths:
-      - ./_build/*.tar.gz
-      - ./_build/*.tar.xz
-      - ./_build/*.buildinfo
-      - ./_build/*.changes
-      - ./_build/*.dsc
-      - ./_build/*.deb
+      - ./_dist/*.tar.xz
+      - ./_dist/*.buildinfo
+      - ./_dist/*.changes
+      - ./_dist/*.dsc
+      - ./_dist/*.deb
 
 # ----------------------------------------------------------------------------
 # build-debian-bookworm-arm64
@@ -133,8 +131,7 @@ build-debian-bookworm-amd64:
 build-debian-bookworm-arm64:
   image: debian:bookworm
   stage: build
-  dependencies:
-    - build-tarball
+  dependencies: []
   tags:
     - docker
     - arm64
@@ -148,12 +145,11 @@ build-debian-bookworm-arm64:
   artifacts:
     name: "xcpc-debian-bookworm-arm64"
     paths:
-      - ./_build/*.tar.gz
-      - ./_build/*.tar.xz
-      - ./_build/*.buildinfo
-      - ./_build/*.changes
-      - ./_build/*.dsc
-      - ./_build/*.deb
+      - ./_dist/*.tar.xz
+      - ./_dist/*.buildinfo
+      - ./_dist/*.changes
+      - ./_dist/*.dsc
+      - ./_dist/*.deb
 
 # ----------------------------------------------------------------------------
 # build-debian-trixie-amd64
@@ -162,8 +158,7 @@ build-debian-bookworm-arm64:
 build-debian-trixie-amd64:
   image: debian:trixie
   stage: build
-  dependencies:
-    - build-tarball
+  dependencies: []
   tags:
     - docker
     - amd64
@@ -177,12 +172,11 @@ build-debian-trixie-amd64:
   artifacts:
     name: "xcpc-debian-trixie-amd64"
     paths:
-      - ./_build/*.tar.gz
-      - ./_build/*.tar.xz
-      - ./_build/*.buildinfo
-      - ./_build/*.changes
-      - ./_build/*.dsc
-      - ./_build/*.deb
+      - ./_dist/*.tar.xz
+      - ./_dist/*.buildinfo
+      - ./_dist/*.changes
+      - ./_dist/*.dsc
+      - ./_dist/*.deb
 
 # ----------------------------------------------------------------------------
 # build-debian-trixie-arm64
@@ -191,8 +185,7 @@ build-debian-trixie-amd64:
 build-debian-trixie-arm64:
   image: debian:trixie
   stage: build
-  dependencies:
-    - build-tarball
+  dependencies: []
   tags:
     - docker
     - arm64
@@ -206,12 +199,11 @@ build-debian-trixie-arm64:
   artifacts:
     name: "xcpc-debian-trixie-arm64"
     paths:
-      - ./_build/*.tar.gz
-      - ./_build/*.tar.xz
-      - ./_build/*.buildinfo
-      - ./_build/*.changes
-      - ./_build/*.dsc
-      - ./_build/*.deb
+      - ./_dist/*.tar.xz
+      - ./_dist/*.buildinfo
+      - ./_dist/*.changes
+      - ./_dist/*.dsc
+      - ./_dist/*.deb
 
 # ----------------------------------------------------------------------------
 # End-Of-File
