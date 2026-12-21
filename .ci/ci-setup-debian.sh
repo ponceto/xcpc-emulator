@@ -25,8 +25,6 @@ build-essential
 devscripts
 debhelper
 fakeroot
-dh-make
-dh-exec
 equivs
 autoconf
 autoconf-archive

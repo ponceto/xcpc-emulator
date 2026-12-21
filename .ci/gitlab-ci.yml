@@ -98,14 +98,13 @@ build-appimage-arm64:
       - ./xcpc-*_*.AppImage
 
 # ----------------------------------------------------------------------------
-# build-debian-amd64
+# build-debian-bookworm-amd64
 # ----------------------------------------------------------------------------
 
-build-debian-amd64:
+build-debian-bookworm-amd64:
   image: debian:bookworm
   stage: build
-  dependencies:
-    - build-tarball
+  dependencies: []
   tags:
     - docker
     - amd64
@@ -117,24 +116,22 @@ build-debian-amd64:
   script:
     - ./.ci/ci-build-debian.sh
   artifacts:
-    name: "xcpc-debian-amd64"
+    name: "xcpc-debian-bookworm-amd64"
     paths:
-      - ./_build/*.tar.gz
-      - ./_build/*.tar.xz
-      - ./_build/*.buildinfo
-      - ./_build/*.changes
-      - ./_build/*.dsc
-      - ./_build/*.deb
+      - ./_dist/*.tar.xz
+      - ./_dist/*.buildinfo
+      - ./_dist/*.changes
+      - ./_dist/*.dsc
+      - ./_dist/*.deb
 
 # ----------------------------------------------------------------------------
-# build-debian-arm64
+# build-debian-bookworm-arm64
 # ----------------------------------------------------------------------------
 
-build-debian-arm64:
+build-debian-bookworm-arm64:
   image: debian:bookworm
   stage: build
-  dependencies:
-    - build-tarball
+  dependencies: []
   tags:
     - docker
     - arm64
@@ -146,14 +143,67 @@ build-debian-arm64:
   script:
     - ./.ci/ci-build-debian.sh
   artifacts:
-    name: "xcpc-debian-arm64"
+    name: "xcpc-debian-bookworm-arm64"
     paths:
-      - ./_build/*.tar.gz
-      - ./_build/*.tar.xz
-      - ./_build/*.buildinfo
-      - ./_build/*.changes
-      - ./_build/*.dsc
-      - ./_build/*.deb
+      - ./_dist/*.tar.xz
+      - ./_dist/*.buildinfo
+      - ./_dist/*.changes
+      - ./_dist/*.dsc
+      - ./_dist/*.deb
+
+# ----------------------------------------------------------------------------
+# build-debian-trixie-amd64
+# ----------------------------------------------------------------------------
+
+build-debian-trixie-amd64:
+  image: debian:trixie
+  stage: build
+  dependencies: []
+  tags:
+    - docker
+    - amd64
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_COMMIT_BRANCH == "release"
+  before_script:
+    - ./.ci/ci-setup-debian.sh
+  script:
+    - ./.ci/ci-build-debian.sh
+  artifacts:
+    name: "xcpc-debian-trixie-amd64"
+    paths:
+      - ./_dist/*.tar.xz
+      - ./_dist/*.buildinfo
+      - ./_dist/*.changes
+      - ./_dist/*.dsc
+      - ./_dist/*.deb
+
+# ----------------------------------------------------------------------------
+# build-debian-trixie-arm64
+# ----------------------------------------------------------------------------
+
+build-debian-trixie-arm64:
+  image: debian:trixie
+  stage: build
+  dependencies: []
+  tags:
+    - docker
+    - arm64
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_COMMIT_BRANCH == "release"
+  before_script:
+    - ./.ci/ci-setup-debian.sh
+  script:
+    - ./.ci/ci-build-debian.sh
+  artifacts:
+    name: "xcpc-debian-trixie-arm64"
+    paths:
+      - ./_dist/*.tar.xz
+      - ./_dist/*.buildinfo
+      - ./_dist/*.changes
+      - ./_dist/*.dsc
+      - ./_dist/*.deb
 
 # ----------------------------------------------------------------------------
 # End-Of-File

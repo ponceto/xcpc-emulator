@@ -21,21 +21,28 @@
 # ----------------------------------------------------------------------------
 
 arg_topdir="$(pwd)"
-arg_prefix="/usr/local"
-arg_jobs="$(nproc)"
-arg_builddir="_build"
-arg_distdir="_dist"
-arg_tarball="$(ls xcpc-*.tar.gz 2>/dev/null | grep '^xcpc-[0-9]\+.[0-9]\+.[0-9]\+.tar.gz')"
-arg_pkgname="$(echo "${arg_tarball:-not-set}" | sed -e 's/\.tar\.gz//g')"
-arg_system="unknown"
+arg_parent="$(dirname "${arg_topdir}")"
+arg_distdir="${arg_topdir}/_dist"
+arg_basename='xcpc'
+arg_major="$(sed -n -e 's/^m4_define(\[pkg_major_version\], *\[\([0-9]\+\)\])$/\1/p' configure.ac 2>/dev/null)"
+arg_minor="$(sed -n -e 's/^m4_define(\[pkg_minor_version\], *\[\([0-9]\+\)\])$/\1/p' configure.ac 2>/dev/null)"
+arg_micro="$(sed -n -e 's/^m4_define(\[pkg_micro_version\], *\[\([0-9]\+\)\])$/\1/p' configure.ac 2>/dev/null)"
+arg_codename="$(sed -n -e 's/^VERSION_CODENAME=//p' /etc/os-release 2>/dev/null)"
+arg_version="${arg_major:-not-set}.${arg_minor:-not-set}.${arg_micro:-not-set}"
 
 # ----------------------------------------------------------------------------
 # sanity checks
 # ----------------------------------------------------------------------------
 
-if [ ! -f "${arg_tarball}" ]
+if [ "$(echo "${arg_version}" | grep '^[0-9]\+\.[0-9]\+\.[0-9]\+$')" = '' ]
 then
-    echo "*** tarball not found ***"
+    echo "*** version not found ***"
+    exit 1
+fi
+
+if [ "${arg_codename:-not-set}" = 'not-set' ]
+then
+    echo "*** codename not found ***"
     exit 1
 fi
 
@@ -55,19 +62,53 @@ fi
 set -x
 
 # ----------------------------------------------------------------------------
+# bump package version
+# ----------------------------------------------------------------------------
+
+pkg_epoch="$(date -u -d "${CI_PIPELINE_CREATED_AT:-now}" '+%s')"
+pkg_version="${arg_version}~${arg_codename}"
+pkg_message='Release build.'
+if [ "${CI:-not-set}" != 'not-set' ] && [ "${CI_COMMIT_BRANCH:-not-set}" != 'release' ]
+then
+    pkg_version="${pkg_version}+$(date -u -d "@${pkg_epoch}" '+%Y%m%d%H%M%S')"
+    pkg_message='Automated CI build.'
+fi
+pkg_maintainer="$(sed -n -e 's/^Maintainer: *//p' debian/control)"
+pkg_changelog='debian/changelog'
+pkg_tmpfile='debian/changelog.tmp'
+{
+    echo "${arg_basename} (${pkg_version}) ${arg_codename}; urgency=medium"
+    echo ''
+    echo "  * ${pkg_message}"
+    echo ''
+    echo " -- ${pkg_maintainer}  $(date -R -d "@${pkg_epoch}")"
+    echo ''
+    cat "${pkg_changelog}"
+} > "${pkg_tmpfile}"                                                 || exit 1
+mv "${pkg_tmpfile}" "${pkg_changelog}"                               || exit 1
+
+# ----------------------------------------------------------------------------
 # build the debian package
 # ----------------------------------------------------------------------------
 
-rm -rf "${arg_builddir}"                                             || exit 1
-mkdir "${arg_builddir}"                                              || exit 1
-cd "${arg_builddir}"                                                 || exit 1
-tar xf "../${arg_tarball}"                                           || exit 1
-cd "${arg_pkgname}"                                                  || exit 1
-dh_make --yes --single --file "../../${arg_tarball}"                 || exit 1
-rm -rf "debian"                                                      || exit 1
-cp -rf "../../debian" "./debian"                                     || exit 1
 dpkg-buildpackage --build=full --no-sign                             || exit 1
-cd "${arg_topdir}"                                                   || exit 1
+
+# ----------------------------------------------------------------------------
+# create the dist directory
+# ----------------------------------------------------------------------------
+
+mkdir -p "${arg_distdir}"                                            || exit 1
+
+# ----------------------------------------------------------------------------
+# move the packages to the dist directory
+# ----------------------------------------------------------------------------
+
+mv "${arg_parent}/${arg_basename}_${pkg_version}".tar.xz       "${arg_distdir}" || exit 1
+mv "${arg_parent}/${arg_basename}_${pkg_version}".dsc          "${arg_distdir}" || exit 1
+mv "${arg_parent}/${arg_basename}_${pkg_version}"_*.buildinfo  "${arg_distdir}" || exit 1
+mv "${arg_parent}/${arg_basename}_${pkg_version}"_*.changes    "${arg_distdir}" || exit 1
+mv "${arg_parent}/${arg_basename}_${pkg_version}"_*.deb        "${arg_distdir}" || exit 1
+mv "${arg_parent}/${arg_basename}-dbgsym_${pkg_version}"_*.deb "${arg_distdir}" || exit 1
 
 # ----------------------------------------------------------------------------
 # End-Of-File
