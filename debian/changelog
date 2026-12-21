@@ -1,3 +1,11 @@
+xcpc (0.54.0-1) unstable; urgency=medium
+
+  * FDC emulation improved/fixed
+  * Some minor fixes (typos, ...)
+  * Debian packaging improved
+
+ -- Olivier Poncet <ponceto@free.fr>  Mon, 21 Dec 2026 12:30:00 +0200
+
 xcpc (0.53.0-1) unstable; urgency=medium
 
   * Compilation fixes (GLib + Gtk)
@@ -10,14 +18,14 @@ xcpc (0.53.0-1) unstable; urgency=medium
   * Better PSG support for digitized sounds
   * AppImage support
 
- -- Olivier Poncet <ponceto@free.fr>  Sun, 07 Aug 2026 00:00:00 +0200
+ -- Olivier Poncet <ponceto@free.fr>  Sun, 07 Aug 2026 12:30:00 +0200
 
 xcpc (0.52.1-1) unstable; urgency=medium
 
   * Better Linux joystick support
   * BSD compilation fixed
 
- -- Olivier Poncet <ponceto@free.fr>  Sun, 08 Aug 2024 00:00:00 +0200
+ -- Olivier Poncet <ponceto@free.fr>  Sun, 08 Aug 2024 12:30:00 +0200
 
 xcpc (0.52.0-1) unstable; urgency=medium
 
@@ -29,7 +37,7 @@ xcpc (0.52.0-1) unstable; urgency=medium
   * GUI code cleanup/refactoring
   * Desktop integration and mime types
 
- -- Olivier Poncet <ponceto@free.fr>  Tue, 09 Aug 2024 00:00:00 +0200
+ -- Olivier Poncet <ponceto@free.fr>  Tue, 09 Aug 2024 12:30:00 +0200
 
 xcpc (0.51.0-1) unstable; urgency=medium
 
@@ -38,7 +46,7 @@ xcpc (0.51.0-1) unstable; urgency=medium
   * The `--turbo` option is replaced by `--speedup` option
   * The CRTC emulation is fixed and improved
 
- -- Olivier Poncet <ponceto@free.fr>  Tue, 03 Aug 2024 00:00:00 +0200
+ -- Olivier Poncet <ponceto@free.fr>  Tue, 03 Aug 2024 12:30:00 +0200
 
 xcpc (0.50.0-1) unstable; urgency=medium
 
@@ -54,14 +62,14 @@ xcpc (0.50.0-1) unstable; urgency=medium
   * Motif2 user interface removed
   * Gtk+-3.x user interface rewritten
 
- -- Olivier Poncet <ponceto@free.fr>  Tue, 30 Jul 2024 00:00:00 +0200
+ -- Olivier Poncet <ponceto@free.fr>  Tue, 30 Jul 2024 12:30:00 +0200
 
 xcpc (0.38.1-1) unstable; urgency=medium
 
   * Force X11 with Gtk3 under Wayland.
   * Documentation fix.
 
- -- Olivier Poncet <ponceto@free.fr>  Sat, 08 Apr 2023 00:00:00 +0200
+ -- Olivier Poncet <ponceto@free.fr>  Sat, 08 Apr 2023 12:30:00 +0200
 
 xcpc (0.38.0-1) unstable; urgency=medium
 
@@ -73,10 +81,10 @@ xcpc (0.38.0-1) unstable; urgency=medium
   * CI/CD and debianization.
   * Documentation fixed and updated.
 
- -- Olivier Poncet <ponceto@free.fr>  Fri, 07 Apr 2023 00:00:00 +0200
+ -- Olivier Poncet <ponceto@free.fr>  Fri, 07 Apr 2023 12:30:00 +0200
 
 xcpc (0.0.0-1) unstable; urgency=medium
 
   * Initial release
 
- -- Olivier Poncet <ponceto@free.fr>  Mon, 02 Apr 2001 00:00:00 +0200
+ -- Olivier Poncet <ponceto@free.fr>  Mon, 02 Apr 2001 12:30:00 +0200
