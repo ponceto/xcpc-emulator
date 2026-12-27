@@ -101,6 +101,8 @@ struct Traits
         state.cpc_ticks   = 0;
         state.cpu_clock   = 4000000;
         state.cpu_ticks   = 0;
+        state.cpu_bus_pos = 0;
+        state.cpu_bus_ref = 0;
         state.vdc_clock   = 1000000;
         state.vdc_ticks   = 0;
         state.psg_clock   = 1000000;
@@ -229,6 +231,8 @@ struct Traits
         state.cpc_ticks   &= 0;
         state.cpu_clock   |= 0;
         state.cpu_ticks   &= 0;
+        state.cpu_bus_pos &= 0;
+        state.cpu_bus_ref &= 0;
         state.vdc_clock   |= 0;
         state.vdc_ticks   &= 0;
         state.psg_clock   |= 0;
@@ -353,6 +357,19 @@ struct Traits
         if(mem != nullptr) {
             mem->reset();
         }
+    }
+
+    static auto wait_states(State& state, cpu::Instance& cpu, uint32_t sample, uint32_t length) -> void
+    {
+        if(cpu->t_states != state.cpu_bus_ref) {
+            state.cpu_bus_pos = 0;
+        }
+        const uint32_t t_states = (cpu->t_states + state.cpu_bus_pos);
+        const uint32_t w_states = ((1 - (t_states + sample)) & 3);
+        cpu->t_states     += w_states;
+        cpu->i_period     += w_states;
+        state.cpu_bus_pos += length;
+        state.cpu_bus_ref  = cpu->t_states;
     }
 };
 
@@ -3839,24 +3856,22 @@ auto Mainboard::process(const void* input, void* output, const uint32_t count) -
 
 auto Mainboard::cpu_mreq_m1(cpu::Instance& instance, uint16_t addr, uint8_t data) -> uint8_t
 {
+    /* wait states */ {
+        Traits::wait_states(_state, instance, 1, 4);
+    }
     /* mreq m1 */ {
         const uint16_t bank   = ((addr >> 14) & 0x0003);
         const uint16_t offset = ((addr >>  0) & 0x3fff);
         data = _state.pal_rd[bank][offset];
-    }
-    /* adjust t-states */ {
-        auto& cpu(*_cpu);
-        const uint32_t old_t_states = cpu->t_states;
-        const uint32_t new_t_states = ((old_t_states + 3) & (~ 3));
-        const uint32_t add_t_states = (new_t_states - old_t_states);
-        cpu->t_states  = new_t_states;
-        cpu->i_period += add_t_states;
     }
     return data;
 }
 
 auto Mainboard::cpu_mreq_rd(cpu::Instance& instance, uint16_t addr, uint8_t data) -> uint8_t
 {
+    /* wait states */ {
+        Traits::wait_states(_state, instance, 1, 3);
+    }
     /* mreq rd */ {
         const uint16_t bank   = ((addr >> 14) & 0x0003);
         const uint16_t offset = ((addr >>  0) & 0x3fff);
@@ -3867,6 +3882,9 @@ auto Mainboard::cpu_mreq_rd(cpu::Instance& instance, uint16_t addr, uint8_t data
 
 auto Mainboard::cpu_mreq_wr(cpu::Instance& instance, uint16_t addr, uint8_t data) -> uint8_t
 {
+    /* wait states */ {
+        Traits::wait_states(_state, instance, 1, 3);
+    }
     /* mreq wr */ {
         const uint16_t bank   = ((addr >> 14) & 0x0003);
         const uint16_t offset = ((addr >>  0) & 0x3fff);
@@ -3888,6 +3906,9 @@ auto Mainboard::cpu_iorq_m1(cpu::Instance& instance, uint16_t port, uint8_t data
 
 auto Mainboard::cpu_iorq_rd(cpu::Instance& instance, uint16_t port, uint8_t data) -> uint8_t
 {
+    /* wait states */ {
+        Traits::wait_states(_state, instance, 2, 4);
+    }
     /* clear data */ {
         data = 0x00;
     }
@@ -3999,6 +4020,9 @@ auto Mainboard::cpu_iorq_rd(cpu::Instance& instance, uint16_t port, uint8_t data
 
 auto Mainboard::cpu_iorq_wr(cpu::Instance& instance, uint16_t port, uint8_t data) -> uint8_t
 {
+    /* wait states */ {
+        Traits::wait_states(_state, instance, 2, 4);
+    }
     /* vga-core [0-------xxxxxxxx] [0x7fxx] */ {
         if((port & 0x8000) == 0) {
             auto& vga(*(_vga));

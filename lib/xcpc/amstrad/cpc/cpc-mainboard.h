@@ -215,6 +215,8 @@ public: // public types
         uint32_t cpc_ticks;   /* cpc ticks                 */
         uint32_t cpu_clock;   /* cpu clock                 */
         uint32_t cpu_ticks;   /* cpu ticks                 */
+        uint32_t cpu_bus_pos; /* cpu bus position          */
+        uint32_t cpu_bus_ref; /* cpu bus reference         */
         uint32_t vdc_clock;   /* vdc clock                 */
         uint32_t vdc_ticks;   /* vdc ticks                 */
         uint32_t psg_clock;   /* psg clock                 */
