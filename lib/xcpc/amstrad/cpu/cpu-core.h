@@ -91,6 +91,8 @@ struct State
     Register r_pc; /* Program Counter     */
     Register r_ir; /* Interrupt & Refresh */
     Register r_st; /* IFF, IM & Control   */
+    Register r_wz; /* MEMPTR              */
+    Register r_qf; /* Q Flags             */
     uint32_t m_cycles;
     uint32_t t_states;
     uint32_t i_period;

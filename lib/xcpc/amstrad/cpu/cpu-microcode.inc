@@ -86,6 +86,17 @@
         m_load_rg(PC_W, OP_P); \
     } while(0)
 
+#define m_backup_q() \
+    do { \
+        m_load_rg(QF_H, QF_L); \
+        m_load_rg(QF_L, 0x00); \
+    } while(0)
+
+#define m_update_q() \
+    do { \
+        m_load_rg(QF_L, AF_L); \
+    } while(0)
+
 #define m_refresh_dram() \
     do { \
         IR_L = ((IR_L + 0) & 0x80) \
@@ -272,6 +283,7 @@
         m_load_rg(R1_H, BC_H); \
         m_load_rg(R1_L, port); \
         m_iorq_rd(R1_W, R0_L); \
+        m_load_rg(WZ_W, R1_W + 1); \
         m_load_rg(R2_L, AF_L); \
         m_load_rg(data, R0_L); \
         R3_L = PZS[R0_L]; \
@@ -284,6 +296,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is not affected */ (CF & (R2_L)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -296,6 +309,7 @@
         m_mreq_rd(PC_W, R0_L); \
         m_addu_rg(PC_W, 0x01); \
         m_iorq_rd(R0_W, reg1); \
+        m_load_rg(WZ_W, R0_W + 1); \
     } while(0)
 
 /*
@@ -305,20 +319,22 @@
 #define m_ini() \
     do { \
         m_iorq_rd(BC_W, R0_L); \
-        m_mreq_wr(HL_W, R0_L); \
-        m_load_rg(WZ_W, BC_W); \
+        m_load_rg(WZ_W, BC_W + 1); \
         m_subu_rg(BC_H, 0x01); \
+        m_mreq_wr(HL_W, R0_L); \
         m_addu_rg(HL_W, 0x01); \
+        R2_W = R0_L + UBYTE(BC_L + 1); \
         R3_L = PZS[BC_H]; \
-        AF_L = /* SF is unknown      */ (SF & (R3_L)) \
+        AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
              | /* YF is undocumented */ (YF & (R3_L)) \
-             | /* HF is unknown      */ (HF & (0x00)) \
+             | /* HF is undocumented */ (HF & (R2_H != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & (R3_L)) \
-             | /* PF is unknown      */ (PF & (0x00)) \
-             | /* NF is set          */ (NF & (0xff)) \
-             | /* CF is not affected */ (CF & (AF_L)) \
+             | /* PF is undocumented */ (PF & (PZS[(R2_L & 0x07) ^ BC_H])) \
+             | /* NF is undocumented */ (NF & ((R0_L & BIT7) != 0 ? 0xff : 0x00)) \
+             | /* CF is undocumented */ (CF & (R2_H != 0 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -327,25 +343,29 @@
 
 #define m_inir() \
     do { \
-        m_iorq_rd(BC_W, R1_L); \
-        m_mreq_wr(HL_W, R1_L); \
-        m_load_rg(WZ_W, BC_W); \
-        m_addu_rg(HL_W, 0x01); \
+        m_iorq_rd(BC_W, R0_L); \
+        m_load_rg(WZ_W, BC_W + 1); \
         m_subu_rg(BC_H, 0x01); \
-        if(BC_H != 0) { \
-            m_restore_pc(); \
-            m_consume(1, 5); \
-        } \
+        m_mreq_wr(HL_W, R0_L); \
+        m_addu_rg(HL_W, 0x01); \
+        R2_W = R0_L + UBYTE(BC_L + 1); \
         R3_L = PZS[BC_H]; \
-        AF_L = /* SF is unknown      */ (SF & (R3_L)) \
+        AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
              | /* YF is undocumented */ (YF & (R3_L)) \
-             | /* HF is unknown      */ (HF & (0x00)) \
+             | /* HF is undocumented */ (HF & (R2_H != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & (R3_L)) \
-             | /* PF is unknown      */ (PF & (0x00)) \
-             | /* NF is set          */ (NF & (0xff)) \
-             | /* CF is not affected */ (CF & (AF_L)) \
+             | /* PF is undocumented */ (PF & (PZS[(R2_L & 0x07) ^ BC_H])) \
+             | /* NF is undocumented */ (NF & ((R0_L & BIT7) != 0 ? 0xff : 0x00)) \
+             | /* CF is undocumented */ (CF & (R2_H != 0 ? 0xff : 0x00)) \
              ; \
+        if(BC_H != 0) { \
+            m_restore_pc(); \
+            m_load_rg(WZ_W, PC_W + 1); \
+            m_repeat_io_flags(R0_L); \
+            m_consume(1, 5); \
+        } \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -355,20 +375,22 @@
 #define m_ind() \
     do { \
         m_iorq_rd(BC_W, R0_L); \
-        m_mreq_wr(HL_W, R0_L); \
-        m_load_rg(WZ_W, BC_W); \
+        m_load_rg(WZ_W, BC_W - 1); \
         m_subu_rg(BC_H, 0x01); \
+        m_mreq_wr(HL_W, R0_L); \
         m_subu_rg(HL_W, 0x01); \
+        R2_W = R0_L + UBYTE(BC_L - 1); \
         R3_L = PZS[BC_H]; \
-        AF_L = /* SF is unknown      */ (SF & (R3_L)) \
+        AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
              | /* YF is undocumented */ (YF & (R3_L)) \
-             | /* HF is unknown      */ (HF & (0x00)) \
+             | /* HF is undocumented */ (HF & (R2_H != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & (R3_L)) \
-             | /* PF is unknown      */ (PF & (0x00)) \
-             | /* NF is set          */ (NF & (0xff)) \
-             | /* CF is not affected */ (CF & (AF_L)) \
+             | /* PF is undocumented */ (PF & (PZS[(R2_L & 0x07) ^ BC_H])) \
+             | /* NF is undocumented */ (NF & ((R0_L & BIT7) != 0 ? 0xff : 0x00)) \
+             | /* CF is undocumented */ (CF & (R2_H != 0 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -377,23 +399,73 @@
 
 #define m_indr() \
     do { \
-        m_iorq_rd(BC_W, R1_L); \
-        m_mreq_wr(HL_W, R1_L); \
-        m_load_rg(WZ_W, BC_W); \
-        m_subu_rg(HL_W, 0x01); \
+        m_iorq_rd(BC_W, R0_L); \
+        m_load_rg(WZ_W, BC_W - 1); \
         m_subu_rg(BC_H, 0x01); \
-        if(BC_H != 0) { \
-            m_restore_pc(); \
-            m_consume(1, 5); \
-        } \
+        m_mreq_wr(HL_W, R0_L); \
+        m_subu_rg(HL_W, 0x01); \
+        R2_W = R0_L + UBYTE(BC_L - 1); \
         R3_L = PZS[BC_H]; \
-        AF_L = /* SF is unknown      */ (SF & (R3_L)) \
+        AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
              | /* YF is undocumented */ (YF & (R3_L)) \
-             | /* HF is unknown      */ (HF & (0x00)) \
+             | /* HF is undocumented */ (HF & (R2_H != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & (R3_L)) \
-             | /* PF is unknown      */ (PF & (0x00)) \
-             | /* NF is set          */ (NF & (0xff)) \
+             | /* PF is undocumented */ (PF & (PZS[(R2_L & 0x07) ^ BC_H])) \
+             | /* NF is undocumented */ (NF & ((R0_L & BIT7) != 0 ? 0xff : 0x00)) \
+             | /* CF is undocumented */ (CF & (R2_H != 0 ? 0xff : 0x00)) \
+             ; \
+        if(BC_H != 0) { \
+            m_restore_pc(); \
+            m_load_rg(WZ_W, PC_W + 1); \
+            m_repeat_io_flags(R0_L); \
+            m_consume(1, 5); \
+        } \
+        m_update_q(); \
+    } while(0)
+
+/*
+ * repeat flags
+ */
+
+#define m_repeat_flags() \
+    do { \
+        AF_L = /* SF is not affected */ (SF & (AF_L)) \
+             | /* ZF is not affected */ (ZF & (AF_L)) \
+             | /* YF is undocumented */ (YF & (PC_H)) \
+             | /* HF is not affected */ (HF & (AF_L)) \
+             | /* XF is undocumented */ (XF & (PC_H)) \
+             | /* PF is not affected */ (PF & (AF_L)) \
+             | /* NF is not affected */ (NF & (AF_L)) \
+             | /* CF is not affected */ (CF & (AF_L)) \
+             ; \
+    } while(0)
+
+/*
+ * repeat io flags
+ */
+
+#define m_repeat_io_flags(data) \
+    do { \
+        if((AF_L & CF) == 0) { \
+            R1_L = BC_H; \
+            R1_H = AF_L; \
+        } \
+        else if(((data) & BIT7) != 0) { \
+            R1_L = BC_H - 1; \
+            R1_H = ((BC_H & 0x0f) == 0x00 ? 0xff : 0x00); \
+        } \
+        else { \
+            R1_L = BC_H + 1; \
+            R1_H = ((BC_H & 0x0f) == 0x0f ? 0xff : 0x00); \
+        } \
+        AF_L = /* SF is not affected */ (SF & (AF_L)) \
+             | /* ZF is not affected */ (ZF & (AF_L)) \
+             | /* YF is undocumented */ (YF & (PC_H)) \
+             | /* HF is undocumented */ (HF & (R1_H)) \
+             | /* XF is undocumented */ (XF & (PC_H)) \
+             | /* PF is undocumented */ (PF & (AF_L ^ PZS[R1_L & 0x07] ^ PF)) \
+             | /* NF is not affected */ (NF & (AF_L)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
     } while(0)
@@ -411,6 +483,7 @@
         m_load_rg(R1_H, BC_H); \
         m_load_rg(R1_L, port); \
         m_iorq_wr(R1_W, data); \
+        m_load_rg(WZ_W, R1_W + 1); \
     } while(0)
 
 /*
@@ -423,6 +496,8 @@
         m_mreq_rd(PC_W, R0_L); \
         m_addu_rg(PC_W, 0x01); \
         m_iorq_wr(R0_W, reg1); \
+        m_load_rg(WZ_L, R0_L + 1); \
+        m_load_rg(WZ_H, reg1); \
     } while(0)
 
 /*
@@ -433,19 +508,21 @@
     do { \
         m_mreq_rd(HL_W, R0_L); \
         m_subu_rg(BC_H, 0x01); \
-        m_addu_rg(HL_W, 0x01); \
-        m_load_rg(WZ_W, BC_W); \
+        m_load_rg(WZ_W, BC_W + 1); \
         m_iorq_wr(BC_W, R0_L); \
+        m_addu_rg(HL_W, 0x01); \
+        R2_W = R0_L + HL_L; \
         R3_L = PZS[BC_H]; \
-        AF_L = /* SF is unknown      */ (SF & (R3_L)) \
+        AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
              | /* YF is undocumented */ (YF & (R3_L)) \
-             | /* HF is unknown      */ (HF & (0x00)) \
+             | /* HF is undocumented */ (HF & (R2_H != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & (R3_L)) \
-             | /* PF is unknown      */ (PF & (0x00)) \
-             | /* NF is set          */ (NF & (0xff)) \
-             | /* CF is not affected */ (CF & (AF_L)) \
+             | /* PF is undocumented */ (PF & (PZS[(R2_L & 0x07) ^ BC_H])) \
+             | /* NF is undocumented */ (NF & ((R0_L & BIT7) != 0 ? 0xff : 0x00)) \
+             | /* CF is undocumented */ (CF & (R2_H != 0 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -454,25 +531,29 @@
 
 #define m_otir() \
     do { \
-        m_mreq_rd(HL_W, R1_L); \
-        m_addu_rg(HL_W, 0x01); \
+        m_mreq_rd(HL_W, R0_L); \
         m_subu_rg(BC_H, 0x01); \
-        m_load_rg(WZ_W, BC_W); \
-        m_iorq_wr(BC_W, R1_L); \
-        if(BC_H != 0) { \
-            m_restore_pc(); \
-            m_consume(1, 5); \
-        } \
+        m_load_rg(WZ_W, BC_W + 1); \
+        m_iorq_wr(BC_W, R0_L); \
+        m_addu_rg(HL_W, 0x01); \
+        R2_W = R0_L + HL_L; \
         R3_L = PZS[BC_H]; \
-        AF_L = /* SF is unknown      */ (SF & (R3_L)) \
+        AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
              | /* YF is undocumented */ (YF & (R3_L)) \
-             | /* HF is unknown      */ (HF & (0x00)) \
+             | /* HF is undocumented */ (HF & (R2_H != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & (R3_L)) \
-             | /* PF is unknown      */ (PF & (0x00)) \
-             | /* NF is set          */ (NF & (0xff)) \
-             | /* CF is not affected */ (CF & (AF_L)) \
+             | /* PF is undocumented */ (PF & (PZS[(R2_L & 0x07) ^ BC_H])) \
+             | /* NF is undocumented */ (NF & ((R0_L & BIT7) != 0 ? 0xff : 0x00)) \
+             | /* CF is undocumented */ (CF & (R2_H != 0 ? 0xff : 0x00)) \
              ; \
+        if(BC_H != 0) { \
+            m_restore_pc(); \
+            m_load_rg(WZ_W, PC_W + 1); \
+            m_repeat_io_flags(R0_L); \
+            m_consume(1, 5); \
+        } \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -483,19 +564,21 @@
     do { \
         m_mreq_rd(HL_W, R0_L); \
         m_subu_rg(BC_H, 0x01); \
-        m_subu_rg(HL_W, 0x01); \
-        m_load_rg(WZ_W, BC_W); \
+        m_load_rg(WZ_W, BC_W - 1); \
         m_iorq_wr(BC_W, R0_L); \
+        m_subu_rg(HL_W, 0x01); \
+        R2_W = R0_L + HL_L; \
         R3_L = PZS[BC_H]; \
-        AF_L = /* SF is unknown      */ (SF & (R3_L)) \
+        AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
              | /* YF is undocumented */ (YF & (R3_L)) \
-             | /* HF is unknown      */ (HF & (0x00)) \
+             | /* HF is undocumented */ (HF & (R2_H != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & (R3_L)) \
-             | /* PF is unknown      */ (PF & (0x00)) \
-             | /* NF is set          */ (NF & (0xff)) \
-             | /* CF is not affected */ (CF & (AF_L)) \
+             | /* PF is undocumented */ (PF & (PZS[(R2_L & 0x07) ^ BC_H])) \
+             | /* NF is undocumented */ (NF & ((R0_L & BIT7) != 0 ? 0xff : 0x00)) \
+             | /* CF is undocumented */ (CF & (R2_H != 0 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -504,25 +587,29 @@
 
 #define m_otdr() \
     do { \
-        m_mreq_rd(HL_W, R1_L); \
-        m_subu_rg(HL_W, 0x01); \
+        m_mreq_rd(HL_W, R0_L); \
         m_subu_rg(BC_H, 0x01); \
-        m_load_rg(WZ_W, BC_W); \
-        m_iorq_wr(BC_W, R1_L); \
-        if(BC_H != 0) { \
-            m_restore_pc(); \
-            m_consume(1, 5); \
-        } \
+        m_load_rg(WZ_W, BC_W - 1); \
+        m_iorq_wr(BC_W, R0_L); \
+        m_subu_rg(HL_W, 0x01); \
+        R2_W = R0_L + HL_L; \
         R3_L = PZS[BC_H]; \
-        AF_L = /* SF is unknown      */ (SF & (R3_L)) \
+        AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
              | /* YF is undocumented */ (YF & (R3_L)) \
-             | /* HF is unknown      */ (HF & (0x00)) \
+             | /* HF is undocumented */ (HF & (R2_H != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & (R3_L)) \
-             | /* PF is unknown      */ (PF & (0x00)) \
-             | /* NF is set          */ (NF & (0xff)) \
-             | /* CF is not affected */ (CF & (AF_L)) \
+             | /* PF is undocumented */ (PF & (PZS[(R2_L & 0x07) ^ BC_H])) \
+             | /* NF is undocumented */ (NF & ((R0_L & BIT7) != 0 ? 0xff : 0x00)) \
+             | /* CF is undocumented */ (CF & (R2_H != 0 ? 0xff : 0x00)) \
              ; \
+        if(BC_H != 0) { \
+            m_restore_pc(); \
+            m_load_rg(WZ_W, PC_W + 1); \
+            m_repeat_io_flags(R0_L); \
+            m_consume(1, 5); \
+        } \
+        m_update_q(); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -567,6 +654,27 @@
     } while(0)
 
 /*
+ * ld a,(r16)
+ */
+
+#define m_ld_a_ind_r16(reg1) \
+    do { \
+        m_mreq_rd(reg1, AF_H); \
+        m_load_rg(WZ_W, reg1 + 1); \
+    } while(0)
+
+/*
+ * ld (r16),a
+ */
+
+#define m_ld_ind_r16_a(reg1) \
+    do { \
+        m_mreq_wr(reg1, AF_H); \
+        m_load_rg(WZ_L, reg1 + 1); \
+        m_load_rg(WZ_H, AF_H); \
+    } while(0)
+
+/*
  * ld r08,(i16)
  */
 
@@ -577,6 +685,7 @@
         m_mreq_rd(PC_W, WZ_H); \
         m_addu_rg(PC_W, 0x01); \
         m_mreq_rd(WZ_W, reg1); \
+        m_addu_rg(WZ_W, 0x01); \
     } while(0)
 
 /*
@@ -590,6 +699,8 @@
         m_mreq_rd(PC_W, WZ_H); \
         m_addu_rg(PC_W, 0x01); \
         m_mreq_wr(WZ_W, reg1); \
+        m_addu_rg(WZ_L, 0x01); \
+        m_load_rg(WZ_H, reg1); \
     } while(0)
 
 /*
@@ -652,6 +763,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -680,6 +792,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -730,7 +843,6 @@
         m_mreq_rd(WZ_W, R0_L); \
         m_addu_rg(WZ_W, 0x01); \
         m_mreq_rd(WZ_W, R0_H); \
-        m_addu_rg(WZ_W, 0x01); \
         m_load_rg(reg1, R0_W); \
     } while(0)
 
@@ -748,7 +860,6 @@
         m_mreq_wr(WZ_W, R0_L); \
         m_addu_rg(WZ_W, 0x01); \
         m_mreq_wr(WZ_W, R0_H); \
-        m_addu_rg(WZ_W, 0x01); \
     } while(0)
 
 /*
@@ -813,6 +924,7 @@
              | /* NF is not affected */ (NF & (AF_L)) \
              | /* CF is affected     */ (CF & (AF_L)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -831,6 +943,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -853,6 +966,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -861,15 +975,17 @@
 
 #define m_ccf() \
     do { \
+        R0_L = ((QF_H ^ AF_L) | AF_H); \
         AF_L = /* SF is not affected */ (SF & (AF_L)) \
              | /* ZF is not affected */ (ZF & (AF_L)) \
-             | /* YF is undocumented */ (YF & (AF_H)) \
+             | /* YF is undocumented */ (YF & (R0_L)) \
              | /* HF is affected     */ (HF & ((AF_L & CF) != 0 ? 0xff : 0x00)) \
-             | /* XF is undocumented */ (XF & (AF_H)) \
+             | /* XF is undocumented */ (XF & (R0_L)) \
              | /* PF is not affected */ (PF & (AF_L)) \
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is inverted     */ (CF & ((AF_L & CF) != 0 ? 0x00 : 0xff)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -878,15 +994,17 @@
 
 #define m_scf() \
     do { \
+        R0_L = ((QF_H ^ AF_L) | AF_H); \
         AF_L = /* SF is not affected */ (SF & (AF_L)) \
              | /* ZF is not affected */ (ZF & (AF_L)) \
-             | /* YF is undocumented */ (YF & (AF_H)) \
+             | /* YF is undocumented */ (YF & (R0_L)) \
              | /* HF is reset        */ (HF & (0x00)) \
-             | /* XF is undocumented */ (XF & (AF_H)) \
+             | /* XF is undocumented */ (XF & (R0_L)) \
              | /* PF is not affected */ (PF & (AF_L)) \
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is set          */ (CF & (0xff)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -913,6 +1031,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -935,6 +1054,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -957,6 +1077,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -995,6 +1116,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1017,6 +1139,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1039,6 +1162,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1077,6 +1201,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1099,6 +1224,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1121,6 +1247,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1159,6 +1286,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1181,6 +1309,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1203,6 +1332,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1241,6 +1371,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is reset        */ (CF & (0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1263,6 +1394,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is reset        */ (CF & (0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1285,6 +1417,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is reset        */ (CF & (0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1323,6 +1456,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is reset        */ (CF & (0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1345,6 +1479,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is reset        */ (CF & (0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1367,6 +1502,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is reset        */ (CF & (0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1405,6 +1541,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is reset        */ (CF & (0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1427,6 +1564,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is reset        */ (CF & (0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1449,6 +1587,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is reset        */ (CF & (0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1486,6 +1625,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1507,6 +1647,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1528,6 +1669,7 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is affected     */ (CF & (R0_H & CF)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1566,6 +1708,7 @@
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
         reg1 = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1588,6 +1731,7 @@
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
         m_mreq_wr(reg1, R0_L); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1626,6 +1770,7 @@
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
         reg1 = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1648,6 +1793,7 @@
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
         m_mreq_wr(reg1, R0_L); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -1673,6 +1819,7 @@
 #define m_add_r16_r16(reg1, reg2) \
     do { \
         R1_W = reg1; \
+        m_load_rg(WZ_W, R1_W + 1); \
         R2_W = reg2; \
         R0_W = (R1_W + R2_W); \
         AF_L = /* SF is not affected */ (SF & (AF_L)) \
@@ -1685,6 +1832,7 @@
              | /* CF is affected     */ (CF & ((SLONG(R1_W) + SLONG(R2_W)) & 0x10000 ? 0xff : 0x00)) \
              ; \
         reg1 = R0_W; \
+        m_update_q(); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -1698,6 +1846,7 @@
 #define m_adc_r16_r16(reg1, reg2) \
     do { \
         R1_W = reg1; \
+        m_load_rg(WZ_W, R1_W + 1); \
         R2_W = reg2; \
         R3_W = ((AF_L & CF) != 0 ? 1 : 0); \
         R0_W = (R1_W + R2_W + R3_W); \
@@ -1711,6 +1860,7 @@
              | /* CF is affected     */ (CF & ((SLONG(R1_W) + SLONG(R2_W) + SLONG(R3_W)) & 0x10000 ? 0xff : 0x00)) \
              ; \
         reg1 = R0_W; \
+        m_update_q(); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -1724,6 +1874,7 @@
 #define m_sbc_r16_r16(reg1, reg2) \
     do { \
         R1_W = reg1; \
+        m_load_rg(WZ_W, R1_W + 1); \
         R2_W = reg2; \
         R3_W = ((AF_L & CF) != 0 ? 1 : 0); \
         R0_W = (R1_W - R2_W - R3_W); \
@@ -1737,6 +1888,7 @@
              | /* CF is affected     */ (CF & ((SLONG(R1_W) - SLONG(R2_W) - SLONG(R3_W)) & 0x10000 ? 0xff : 0x00)) \
              ; \
         reg1 = R0_W; \
+        m_update_q(); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -1816,14 +1968,11 @@
 
 #define m_jp_nz_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & ZF) == 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
+            PC_W = WZ_W; \
         } \
-        else { \
-            WZ_W = PC_W + 2; \
-        } \
-        PC_W = WZ_W; \
     } while(0)
 
 /*
@@ -1832,14 +1981,11 @@
 
 #define m_jp_z_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & ZF) != 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
+            PC_W = WZ_W; \
         } \
-        else { \
-            WZ_W = PC_W + 2; \
-        } \
-        PC_W = WZ_W; \
     } while(0)
 
 /*
@@ -1848,14 +1994,11 @@
 
 #define m_jp_nc_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & CF) == 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
+            PC_W = WZ_W; \
         } \
-        else { \
-            WZ_W = PC_W + 2; \
-        } \
-        PC_W = WZ_W; \
     } while(0)
 
 /*
@@ -1864,14 +2007,11 @@
 
 #define m_jp_c_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & CF) != 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
+            PC_W = WZ_W; \
         } \
-        else { \
-            WZ_W = PC_W + 2; \
-        } \
-        PC_W = WZ_W; \
     } while(0)
 
 /*
@@ -1880,14 +2020,11 @@
 
 #define m_jp_po_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & PF) == 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
+            PC_W = WZ_W; \
         } \
-        else { \
-            WZ_W = PC_W + 2; \
-        } \
-        PC_W = WZ_W; \
     } while(0)
 
 /*
@@ -1896,14 +2033,11 @@
 
 #define m_jp_pe_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & PF) != 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
+            PC_W = WZ_W; \
         } \
-        else { \
-            WZ_W = PC_W + 2; \
-        } \
-        PC_W = WZ_W; \
     } while(0)
 
 /*
@@ -1912,14 +2046,11 @@
 
 #define m_jp_p_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & SF) == 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
+            PC_W = WZ_W; \
         } \
-        else { \
-            WZ_W = PC_W + 2; \
-        } \
-        PC_W = WZ_W; \
     } while(0)
 
 /*
@@ -1928,14 +2059,11 @@
 
 #define m_jp_m_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & SF) != 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
+            PC_W = WZ_W; \
         } \
-        else { \
-            WZ_W = PC_W + 2; \
-        } \
-        PC_W = WZ_W; \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -2055,17 +2183,13 @@
 
 #define m_call_nz_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & ZF) == 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
             m_mreq_wr(--SP_W, PC_H); \
             m_mreq_wr(--SP_W, PC_L); \
             m_load_rg(PC_W  , WZ_W); \
             m_consume(2, 7); \
-        } \
-        else { \
-            m_load_rg(WZ_W, PC_W + 2); \
-            m_load_rg(PC_W, WZ_W); \
         } \
     } while(0)
 
@@ -2075,17 +2199,13 @@
 
 #define m_call_z_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & ZF) != 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
             m_mreq_wr(--SP_W, PC_H); \
             m_mreq_wr(--SP_W, PC_L); \
             m_load_rg(PC_W  , WZ_W); \
             m_consume(2, 7); \
-        } \
-        else { \
-            m_load_rg(WZ_W, PC_W + 2); \
-            m_load_rg(PC_W, WZ_W); \
         } \
     } while(0)
 
@@ -2095,17 +2215,13 @@
 
 #define m_call_nc_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & CF) == 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
             m_mreq_wr(--SP_W, PC_H); \
             m_mreq_wr(--SP_W, PC_L); \
             m_load_rg(PC_W  , WZ_W); \
             m_consume(2, 7); \
-        } \
-        else { \
-            m_load_rg(WZ_W, PC_W + 2); \
-            m_load_rg(PC_W, WZ_W); \
         } \
     } while(0)
 
@@ -2115,17 +2231,13 @@
 
 #define m_call_c_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & CF) != 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
             m_mreq_wr(--SP_W, PC_H); \
             m_mreq_wr(--SP_W, PC_L); \
             m_load_rg(PC_W  , WZ_W); \
             m_consume(2, 7); \
-        } \
-        else { \
-            m_load_rg(WZ_W, PC_W + 2); \
-            m_load_rg(PC_W, WZ_W); \
         } \
     } while(0)
 
@@ -2135,17 +2247,13 @@
 
 #define m_call_po_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & PF) == 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
             m_mreq_wr(--SP_W, PC_H); \
             m_mreq_wr(--SP_W, PC_L); \
             m_load_rg(PC_W  , WZ_W); \
             m_consume(2, 7); \
-        } \
-        else { \
-            m_load_rg(WZ_W, PC_W + 2); \
-            m_load_rg(PC_W, WZ_W); \
         } \
     } while(0)
 
@@ -2155,17 +2263,13 @@
 
 #define m_call_pe_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & PF) != 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
             m_mreq_wr(--SP_W, PC_H); \
             m_mreq_wr(--SP_W, PC_L); \
             m_load_rg(PC_W  , WZ_W); \
             m_consume(2, 7); \
-        } \
-        else { \
-            m_load_rg(WZ_W, PC_W + 2); \
-            m_load_rg(PC_W, WZ_W); \
         } \
     } while(0)
 
@@ -2175,17 +2279,13 @@
 
 #define m_call_p_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & SF) == 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
             m_mreq_wr(--SP_W, PC_H); \
             m_mreq_wr(--SP_W, PC_L); \
             m_load_rg(PC_W  , WZ_W); \
             m_consume(2, 7); \
-        } \
-        else { \
-            m_load_rg(WZ_W, PC_W + 2); \
-            m_load_rg(PC_W, WZ_W); \
         } \
     } while(0)
 
@@ -2195,17 +2295,13 @@
 
 #define m_call_m_i16() \
     do { \
+        m_mreq_rd(PC_W++, WZ_L); \
+        m_mreq_rd(PC_W++, WZ_H); \
         if((AF_L & SF) != 0) { \
-            m_mreq_rd(PC_W++, WZ_L); \
-            m_mreq_rd(PC_W++, WZ_H); \
             m_mreq_wr(--SP_W, PC_H); \
             m_mreq_wr(--SP_W, PC_L); \
             m_load_rg(PC_W  , WZ_W); \
             m_consume(2, 7); \
-        } \
-        else { \
-            m_load_rg(WZ_W, PC_W + 2); \
-            m_load_rg(PC_W, WZ_W); \
         } \
     } while(0)
 
@@ -2419,6 +2515,7 @@
         m_mreq_wr((R1_W + 0), R2_L); \
         m_mreq_wr((R1_W + 1), R2_H); \
         m_load_rg(reg2, R0_W); \
+        m_load_rg(WZ_W, R0_W); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -2447,6 +2544,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2471,6 +2569,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2497,11 +2596,11 @@
              ; \
         if(BC_W != 0) { \
             m_restore_pc(); \
+            m_load_rg(WZ_W, PC_W + 1); \
+            m_repeat_flags(); \
             m_consume(1, 5); \
         } \
-        else { \
-            WZ_W = PC_W; \
-        } \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2528,11 +2627,11 @@
              ; \
         if(BC_W != 0) { \
             m_restore_pc(); \
+            m_load_rg(WZ_W, PC_W + 1); \
+            m_repeat_flags(); \
             m_consume(1, 5); \
         } \
-        else { \
-            WZ_W = PC_W; \
-        } \
+        m_update_q(); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -2550,6 +2649,7 @@
         R0_L = R1_L - R2_L; \
         ++HL_W; \
         --BC_W; \
+        m_addu_rg(WZ_W, 0x01); \
         R3_L = PZS[R0_L]; \
         AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
@@ -2565,6 +2665,7 @@
              | /* YF is undocumented */ (YF & ((R0_L & BIT1) != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & ((R0_L & BIT3) != 0 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2578,6 +2679,7 @@
         R0_L = R1_L - R2_L; \
         --HL_W; \
         --BC_W; \
+        m_subu_rg(WZ_W, 0x01); \
         R3_L = PZS[R0_L]; \
         AF_L = /* SF is affected     */ (SF & (R3_L)) \
              | /* ZF is affected     */ (ZF & (R3_L)) \
@@ -2593,6 +2695,7 @@
              | /* YF is undocumented */ (YF & ((R0_L & BIT1) != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & ((R0_L & BIT3) != 0 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2616,15 +2719,21 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
-        if((BC_W != 0) && (R0_L != 0)) { \
-            m_restore_pc(); \
-            m_consume(1, 5); \
-        } \
         R0_L = R0_L - ((AF_L & HF) != 0 ? 1 : 0); \
         AF_L = AF_L \
              | /* YF is undocumented */ (YF & ((R0_L & BIT1) != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & ((R0_L & BIT3) != 0 ? 0xff : 0x00)) \
              ; \
+        if((BC_W != 0) && ((AF_L & ZF) == 0)) { \
+            m_restore_pc(); \
+            m_load_rg(WZ_W, PC_W + 1); \
+            m_repeat_flags(); \
+            m_consume(1, 5); \
+        } \
+        else { \
+            m_addu_rg(WZ_W, 0x01); \
+        } \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2648,15 +2757,21 @@
              | /* NF is set          */ (NF & (0xff)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
-        if((BC_W != 0) && (R0_L != 0)) { \
-            m_restore_pc(); \
-            m_consume(1, 5); \
-        } \
         R0_L = R0_L - ((AF_L & HF) != 0 ? 1 : 0); \
         AF_L = AF_L \
              | /* YF is undocumented */ (YF & ((R0_L & BIT1) != 0 ? 0xff : 0x00)) \
              | /* XF is undocumented */ (XF & ((R0_L & BIT3) != 0 ? 0xff : 0x00)) \
              ; \
+        if((BC_W != 0) && ((AF_L & ZF) == 0)) { \
+            m_restore_pc(); \
+            m_load_rg(WZ_W, PC_W + 1); \
+            m_repeat_flags(); \
+            m_consume(1, 5); \
+        } \
+        else { \
+            m_subu_rg(WZ_W, 0x01); \
+        } \
+        m_update_q(); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -2681,6 +2796,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2701,6 +2817,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2721,6 +2838,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2741,6 +2859,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2763,6 +2882,8 @@
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
         m_mreq_wr(HL_W, R0_L); \
+        m_load_rg(WZ_W, HL_W + 1); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2785,6 +2906,8 @@
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
         m_mreq_wr(HL_W, R0_L); \
+        m_load_rg(WZ_W, HL_W + 1); \
+        m_update_q(); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -2810,6 +2933,7 @@
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
         data = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2831,6 +2955,7 @@
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
         m_mreq_wr(addr, R0_L); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2852,6 +2977,7 @@
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
         data = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2873,6 +2999,7 @@
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
         m_mreq_wr(addr, R0_L); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2894,6 +3021,7 @@
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
         data = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2915,6 +3043,7 @@
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
         m_mreq_wr(addr, R0_L); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2936,6 +3065,7 @@
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
         data = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2957,6 +3087,7 @@
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
         m_mreq_wr(addr, R0_L); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2978,6 +3109,7 @@
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
         data = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -2999,6 +3131,7 @@
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
         m_mreq_wr(addr, R0_L); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -3020,6 +3153,7 @@
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
         data = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -3041,6 +3175,7 @@
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
         m_mreq_wr(addr, R0_L); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -3062,6 +3197,7 @@
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
         data = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -3083,6 +3219,7 @@
              | /* CF is data bit7    */ (CF & (R1_L & BIT7 ? 0xff : 0x00)) \
              ; \
         m_mreq_wr(addr, R0_L); \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -3104,6 +3241,7 @@
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
         data = R0_L; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -3125,6 +3263,7 @@
              | /* CF is data bit0    */ (CF & (R1_L & BIT0 ? 0xff : 0x00)) \
              ; \
         m_mreq_wr(addr, R0_L); \
+        m_update_q(); \
     } while(0)
 
 // ---------------------------------------------------------------------------
@@ -3149,6 +3288,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
@@ -3157,8 +3297,7 @@
 
 #define m_bit_b_ind_r16(mask, addr) \
     do { \
-        m_load_rg(WZ_W, addr); \
-        m_mreq_rd(WZ_W, R1_L); \
+        m_mreq_rd(addr, R1_L); \
         R0_L = (R1_L & mask); \
         R3_L = PZS[R0_L]; \
         AF_L = /* SF is undocumented */ (SF & (R0_L)) \
@@ -3170,6 +3309,7 @@
              | /* NF is reset        */ (NF & (0x00)) \
              | /* CF is not affected */ (CF & (AF_L)) \
              ; \
+        m_update_q(); \
     } while(0)
 
 /*
