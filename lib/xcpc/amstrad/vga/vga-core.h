@@ -52,11 +52,16 @@ namespace vga {
 struct Scanline
 {
     uint8_t mode;
+    uint8_t ht;
+    uint8_t hd;
+    uint8_t hsp;
+    uint8_t de;
     struct {
         uint8_t  ink;
         uint32_t pixel0;
         uint32_t pixel1;
     } color[17];
+    uint8_t data[128];
 };
 
 }
@@ -72,16 +77,19 @@ struct State
     uint8_t  pen;
     uint8_t  ink[17];
     uint8_t  rmr;
+    uint8_t  mode;
     uint8_t  r52;
     uint8_t  r02;
     uint16_t frame_x;
     uint16_t frame_y;
+    uint8_t  frame_id;
+    uint16_t frame_h[2];
     uint8_t  mode0[256];
     uint8_t  mode1[256];
     uint8_t  mode2[256];
     uint8_t  mode3[256];
     Colormap colormap;
-    Scanline scanline[576];
+    Scanline scanline[2][576];
 };
 
 }
@@ -120,6 +128,10 @@ public: // public interface
     auto assert_hsync(uint8_t hsync) -> void;
 
     auto assert_vsync(uint8_t hsync) -> void;
+
+    auto assert_data(const uint8_t column, const uint8_t byte0, const uint8_t byte1) -> void;
+
+    auto assert_geometry(const uint8_t total, const uint8_t displayed, const uint8_t sync_position, const uint8_t enabled) -> void;
 
     auto operator->() -> State*
     {

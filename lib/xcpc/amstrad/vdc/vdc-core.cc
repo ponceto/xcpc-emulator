@@ -168,6 +168,8 @@ struct StateTraits final
         state.core.vsc          = 0;
         state.core.hsync_signal = 0;
         state.core.vsync_signal = 0;
+        state.core.mar          = 0;
+        state.core.mal          = 0;
     }
 };
 
@@ -204,7 +206,7 @@ auto Instance::reset() -> void
 auto Instance::clock() -> void
 {
     uint8_t const horizontal_total         = (_state.regs.named.horizontal_total         + 1);
-//  uint8_t const horizontal_displayed     = (_state.regs.named.horizontal_displayed     + 0);
+    uint8_t const horizontal_displayed     = (_state.regs.named.horizontal_displayed     + 0);
     uint8_t const horizontal_sync_position = (_state.regs.named.horizontal_sync_position + 0);
     uint8_t const horizontal_sync_width    = (((_state.regs.named.sync_width >> 0) & 0x0f)  );
     uint8_t const horizontal_sync_signal   = (_state.core.hsync_signal != 0                 );
@@ -214,18 +216,19 @@ auto Instance::clock() -> void
     uint8_t const vertical_sync_position   = (_state.regs.named.vertical_sync_position   + 0);
     uint8_t const vertical_sync_width      = (((_state.regs.named.sync_width >> 4) & 0x0f)  );
     uint8_t const vertical_sync_signal     = (_state.core.vsync_signal != 0                 );
-    uint8_t       scanline_total           = (_state.regs.named.maximum_scanline_address + 1);
+    uint8_t const maximum_scanline_address = (_state.regs.named.maximum_scanline_address + 0);
+    uint8_t const scanline_total           = (_state.regs.named.maximum_scanline_address + 1);
     uint8_t       process_hcc              = 1;
     uint8_t       process_vcc              = 0;
     uint8_t       process_slc              = 0;
 
-    if((_state.core.vcc + 1) == vertical_total) {
-        scanline_total += vertical_total_adjust;
-    }
     if(process_hcc != 0) {
         if(++_state.core.hcc == horizontal_total) {
             _state.core.hcc = 0;
             process_slc = 1;
+        }
+        if((_state.core.hcc == horizontal_displayed) && (_state.core.slc == maximum_scanline_address) && (_state.core.vac == 0)) {
+            _state.core.mar = ((_state.core.mal + horizontal_displayed) & 0x3fff);
         }
         if(horizontal_sync_signal != 0) {
             _state.core.hsc = ((_state.core.hsc + 1) & 0x0f);
@@ -242,7 +245,17 @@ auto Instance::clock() -> void
         }
     }
     if(process_slc != 0) {
-        if(++_state.core.slc == scanline_total) {
+        if(_state.core.vac != 0) {
+            if(_state.core.vac >= vertical_total_adjust) {
+                _state.core.slc = 0;
+                process_vcc = 1;
+            }
+            else {
+                _state.core.slc = _state.core.vac;
+                ++_state.core.vac;
+            }
+        }
+        else if(++_state.core.slc == scanline_total) {
             _state.core.slc = 0;
             process_vcc = 1;
         }
@@ -253,17 +266,29 @@ auto Instance::clock() -> void
                 _state.core.vsync_signal  = 0;
             }
         }
-        else {
-            if(_state.core.vcc == vertical_sync_position) {
-                _state.core.vsc = 0;
-                _state.core.vsync_signal  = 1;
-            }
-        }
     }
     if(process_vcc != 0) {
-        if(++_state.core.vcc == vertical_total) {
+        if(_state.core.vac != 0) {
+            _state.core.vac = 0;
             _state.core.vcc = 0;
+            _state.core.mar = (((_state.regs.named.start_address_high << 8) | (_state.regs.named.start_address_low << 0)) & 0x3fff);
         }
+        else if(++_state.core.vcc == vertical_total) {
+            if(vertical_total_adjust != 0) {
+                _state.core.vac = 1;
+            }
+            else {
+                _state.core.vcc = 0;
+                _state.core.mar = (((_state.regs.named.start_address_high << 8) | (_state.regs.named.start_address_low << 0)) & 0x3fff);
+            }
+        }
+        if((_state.core.vcc == vertical_sync_position) && (_state.core.vsync_signal == 0)) {
+            _state.core.vsc = 0;
+            _state.core.vsync_signal  = 1;
+        }
+    }
+    if(process_slc != 0) {
+        _state.core.mal = _state.core.mar;
     }
     /* hsync handler */ {
         if(_state.core.hsync_signal != horizontal_sync_signal) {

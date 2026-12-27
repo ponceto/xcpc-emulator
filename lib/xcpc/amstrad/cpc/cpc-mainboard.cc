@@ -387,40 +387,6 @@ struct HorzProps
     int ht;  /* h. total         : chars  */
     int hd;  /* h. displayed     : chars  */
     int hsp; /* h. sync position : chars  */
-    int hsw; /* h. sync width    : pixels */
-};
-
-}
-
-// ---------------------------------------------------------------------------
-// <anonymous>::VertProps
-// ---------------------------------------------------------------------------
-
-namespace {
-
-struct VertProps
-{
-    int ch;  /* v. char height   : pixels */
-    int vt;  /* v. total         : chars  */
-    int vd;  /* v. displayed     : chars  */
-    int vsp; /* v. sync position : chars  */
-    int vsw; /* v. sync width    : pixels */
-};
-
-}
-
-// ---------------------------------------------------------------------------
-// <anonymous>::Borders
-// ---------------------------------------------------------------------------
-
-namespace {
-
-struct Borders
-{
-    int top; /* top border    : pixels */
-    int bot; /* bottom border : pixels */
-    int lft; /* left border   : pixels */
-    int rgt; /* right border  : pixels */
 };
 
 }
@@ -634,11 +600,29 @@ auto Mainboard::clock() -> void
         }
     };
 
+    auto fetch_vdc = [&]() -> void
+    {
+        auto& vdc(*_vdc);
+        auto& vga(*_vga);
+        const uint8_t hcc = vdc->core.hcc;
+        const uint8_t hd  = vdc->regs.named.horizontal_displayed;
+
+        if((hcc < hd) && (hcc < 64)) {
+            const uint16_t       ma   = ((vdc->core.mal + hcc) & 0x3fff);
+            const uint16_t       addr = ((ma & 0x3000) << 2) | ((vdc->core.slc & 0x0007) << 11) | ((ma & 0x03ff) << 1);
+            const uint16_t       bank = ((addr >> 14) & 0x0003);
+            const uint16_t       disp = ((addr >>  0) & 0x3fff);
+            const uint8_t* const data = (*_ram[bank])->data;
+            vga.assert_data(hcc, data[disp | 0], data[disp | 1]);
+        }
+    };
+
     auto clock_vdc = [&]() -> void
     {
         if((_state.vdc_ticks += _state.vdc_clock) >= _state.cpc_clock) {
             _state.vdc_ticks -= _state.cpc_clock;
             _vdc->clock();
+            fetch_vdc();
         }
     };
 
@@ -1719,6 +1703,7 @@ auto Mainboard::load_cpc(sna::Snapshot& snapshot) -> void
         vga->ink[0x0f] = snapshot->header.vga_ink_15;
         vga->ink[0x10] = snapshot->header.vga_ink_16;
         vga->rmr       = snapshot->header.vga_config;
+        vga->mode      = (vga->rmr & 0x03);
     };
 
     auto load_vdc = [&]() -> void
@@ -2154,39 +2139,14 @@ auto Mainboard::update_stats() -> void
 
 auto Mainboard::render_08bpp() -> void
 {
-    auto& vdc(*_vdc);
     auto& vga(*_vga);
-    auto* scanline = &vga->scanline[0];
+    auto* scanline = &vga->scanline[vga->frame_id ^ 1][0];
     const uint8_t* const mode0 = vga->mode0;
     const uint8_t* const mode1 = vga->mode1;
     const uint8_t* const mode2 = vga->mode2;
-    const uint8_t* const ram[4] = {
-        (*_ram[0])->data,
-        (*_ram[1])->data,
-        (*_ram[2])->data,
-        (*_ram[3])->data,
-    };
-    const HorzProps h = {
-        /* cw  : pixels */ (16),
-        /* ht  : chars  */ (1 + (vdc->regs.named.horizontal_total     < 63 ? vdc->regs.named.horizontal_total     : 63)),
-        /* hd  : chars  */ (0 + (vdc->regs.named.horizontal_displayed < 52 ? vdc->regs.named.horizontal_displayed : 52)),
-        /* hsp : chars  */ (0 + (vdc->regs.named.horizontal_sync_position)),
-        /* hsw : pixels */ (0 + ((vdc->regs.named.sync_width >> 0) & 0x0f)),
-    };
-    const VertProps v = {
-        /* ch  : pixels */ (1 + (vdc->regs.named.maximum_scanline_address)),
-        /* vt  : chars  */ (1 + (vdc->regs.named.vertical_total     < 40 ? vdc->regs.named.vertical_total     : 40)),
-        /* vd  : chars  */ (0 + (vdc->regs.named.vertical_displayed < 40 ? vdc->regs.named.vertical_displayed : 40)),
-        /* vsp : chars  */ (0 + (vdc->regs.named.vertical_sync_position)),
-        /* vsw : pixels */ (0 + ((vdc->regs.named.sync_width >> 4) & 0x0f)),
-    };
-    const Borders b = {
-        /* top : pixels */ ((v.vt - v.vsp) * v.ch) + vdc->regs.named.vertical_total_adjust,
-        /* bot : pixels */ ((v.vsp - v.vd) * v.ch),
-        /* lft : pixels */ ((h.ht - h.hsp) * h.cw),
-        /* rgt : pixels */ ((h.hsp - h.hd) * h.cw),
-    };
-    unsigned int   address         = ((vdc->regs.named.start_address_high << 8) | (vdc->regs.named.start_address_low  << 0));
+    const uint8_t* const mode3 = vga->mode3;
+    const int      image_width     = _dpy->get_image_width();
+    const int      image_chars     = (image_width / 16);
     const uint32_t bytes_per_line  = _dpy->get_image_bpl();
     int            remaining_lines = _dpy->get_image_height();
     uint8_t*       data_iter       = XCPC_BYTE_PTR(_dpy->get_image_data());
@@ -2198,17 +2158,356 @@ auto Mainboard::render_08bpp() -> void
     if(data_iter == nullptr) {
         return;
     }
-    /* vertical top border */ {
-        const int rows = b.top;
-        const int cols = h.ht * h.cw;
+    /* vertical display */ {
+        const int rows = vga->frame_h[vga->frame_id ^ 1];
         for(int row = 0; row < rows; ++row) {
             if(remaining_lines >= 2) {
                 curr_line = data_iter;
                 data_iter = XCPC_BYTE_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
                 next_line = data_iter;
                 data_iter = XCPC_BYTE_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
+                remaining_lines -= 2;
+            }
+            else {
+                break;
+            }
+            const int hc = (1 + (scanline->ht < 63 ? scanline->ht : 63));
+            const int ht = (hc < image_chars ? hc : image_chars);
+            const HorzProps h = {
+                /* cw  : pixels */ (16),
+                /* ht  : chars  */ (ht),
+                /* hd  : chars  */ (0 + (scanline->de != 0 ? (scanline->hd < 52 ? scanline->hd : 52) : 0)),
+                /* hsp : chars  */ (0 + (scanline->hsp < ht ? scanline->hsp : ht)),
+            };
+            const int cols = h.hd;
+            const int lfts = ((h.ht - h.hsp) * h.cw);
+            const int rgts = ((h.hsp - h.hd) * h.cw);
+            /* horizontal left border */ {
                 pixel0 = scanline->color[16].pixel0;
                 pixel1 = scanline->color[16].pixel1;
+                for(int col = 0; col < lfts; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            /* horizontal active display */ {
+                switch(scanline->mode) {
+                    case 0x00: /* mode 0 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode0[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode0[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x01: /* mode 1 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode1[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode1[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x02: /* mode 2 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode2[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 4 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 5 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 6 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 7 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode2[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 4 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 5 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 6 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 7 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x03: /* mode 3 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode3[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode3[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    default:
+                        ::xcpc_log_alert("mode %d is not supported", scanline->mode);
+                        break;
+                }
+            }
+            /* horizontal right border */ {
+                pixel0 = scanline->color[16].pixel0;
+                pixel1 = scanline->color[16].pixel1;
+                for(int col = 0; col < rgts; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            /* horizontal padding */ {
+                const int pads = (image_width - (h.ht * h.cw));
+                for(int col = 0; col < pads; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            ++scanline;
+        }
+    }
+    /* vertical padding */ {
+        const int rows = (remaining_lines / 2);
+        const int cols = image_width;
+        for(int row = 0; row < rows; ++row) {
+            if(remaining_lines >= 2) {
+                curr_line = data_iter;
+                data_iter = XCPC_BYTE_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
+                next_line = data_iter;
+                data_iter = XCPC_BYTE_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
                 remaining_lines -= 2;
             }
             else {
@@ -2218,326 +2517,6 @@ auto Mainboard::render_08bpp() -> void
                 *curr_line++ = pixel0;
                 *next_line++ = pixel1;
             }
-            ++scanline;
-        }
-    }
-    /* vertical active display */ {
-        const int rows = v.vd;
-        const int cols = h.hd;
-        const int rass = v.ch;
-        const int lfts = b.lft;
-        const int rgts = b.rgt;
-        for(int row = 0; row < rows; ++row) {
-            for(int ras = 0; ras < rass; ++ras) {
-                if(remaining_lines >= 2) {
-                    curr_line = data_iter;
-                    data_iter = XCPC_BYTE_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                    next_line = data_iter;
-                    data_iter = XCPC_BYTE_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                    remaining_lines -= 2;
-                }
-                else {
-                    break;
-                }
-                /* horizontal left border */ {
-                    pixel0 = scanline->color[16].pixel0;
-                    pixel1 = scanline->color[16].pixel1;
-                    for(int col = 0; col < lfts; ++col) {
-                        *curr_line++ = pixel0;
-                        *next_line++ = pixel1;
-                    }
-                }
-                /* horizontal active display */ {
-                    switch(scanline->mode) {
-                        case 0x00: /* mode 0 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode0[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode0[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        case 0x01: /* mode 1 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode1[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode1[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        case 0x02: /* mode 2 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode2[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 4 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 5 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 6 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 7 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode2[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 4 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 5 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 6 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 7 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        default:
-                            ::xcpc_log_alert("mode %d is not supported", scanline->mode);
-                            break;
-                    }
-                }
-                /* horizontal right border */ {
-                    pixel0 = scanline->color[16].pixel0;
-                    pixel1 = scanline->color[16].pixel1;
-                    for(int col = 0; col < rgts; ++col) {
-                        *curr_line++ = pixel0;
-                        *next_line++ = pixel1;
-                    }
-                }
-                ++scanline;
-            }
-            address += h.hd;
-        }
-    }
-    /* vertical bottom border */ {
-        const int rows = b.bot;
-        const int cols = h.ht * h.cw;
-        for(int row = 0; row < rows; ++row) {
-            if(remaining_lines >= 2) {
-                curr_line = data_iter;
-                data_iter = XCPC_BYTE_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                next_line = data_iter;
-                data_iter = XCPC_BYTE_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                pixel0 = scanline->color[16].pixel0;
-                pixel1 = scanline->color[16].pixel1;
-                remaining_lines -= 2;
-            }
-            else {
-                break;
-            }
-            for(int col = 0; col < cols; ++col) {
-                *curr_line++ = pixel0;
-                *next_line++ = pixel1;
-            }
-            ++scanline;
         }
     }
     /* put image */ {
@@ -2547,39 +2526,14 @@ auto Mainboard::render_08bpp() -> void
 
 auto Mainboard::render_16bpp() -> void
 {
-    auto& vdc(*_vdc);
     auto& vga(*_vga);
-    auto* scanline = &vga->scanline[0];
+    auto* scanline = &vga->scanline[vga->frame_id ^ 1][0];
     const uint8_t* const mode0 = vga->mode0;
     const uint8_t* const mode1 = vga->mode1;
     const uint8_t* const mode2 = vga->mode2;
-    const uint8_t* const ram[4] = {
-        (*_ram[0])->data,
-        (*_ram[1])->data,
-        (*_ram[2])->data,
-        (*_ram[3])->data,
-    };
-    const HorzProps h = {
-        /* cw  : pixels */ (16),
-        /* ht  : chars  */ (1 + (vdc->regs.named.horizontal_total     < 63 ? vdc->regs.named.horizontal_total     : 63)),
-        /* hd  : chars  */ (0 + (vdc->regs.named.horizontal_displayed < 52 ? vdc->regs.named.horizontal_displayed : 52)),
-        /* hsp : chars  */ (0 + (vdc->regs.named.horizontal_sync_position)),
-        /* hsw : pixels */ (0 + ((vdc->regs.named.sync_width >> 0) & 0x0f)),
-    };
-    const VertProps v = {
-        /* ch  : pixels */ (1 + (vdc->regs.named.maximum_scanline_address)),
-        /* vt  : chars  */ (1 + (vdc->regs.named.vertical_total     < 40 ? vdc->regs.named.vertical_total     : 40)),
-        /* vd  : chars  */ (0 + (vdc->regs.named.vertical_displayed < 40 ? vdc->regs.named.vertical_displayed : 40)),
-        /* vsp : chars  */ (0 + (vdc->regs.named.vertical_sync_position)),
-        /* vsw : pixels */ (0 + ((vdc->regs.named.sync_width >> 4) & 0x0f)),
-    };
-    const Borders b = {
-        /* top : pixels */ ((v.vt - v.vsp) * v.ch) + vdc->regs.named.vertical_total_adjust,
-        /* bot : pixels */ ((v.vsp - v.vd) * v.ch),
-        /* lft : pixels */ ((h.ht - h.hsp) * h.cw),
-        /* rgt : pixels */ ((h.hsp - h.hd) * h.cw),
-    };
-    unsigned int   address         = ((vdc->regs.named.start_address_high << 8) | (vdc->regs.named.start_address_low  << 0));
+    const uint8_t* const mode3 = vga->mode3;
+    const int      image_width     = _dpy->get_image_width();
+    const int      image_chars     = (image_width / 16);
     const uint32_t bytes_per_line  = _dpy->get_image_bpl();
     int            remaining_lines = _dpy->get_image_height();
     uint16_t*      data_iter       = XCPC_WORD_PTR(_dpy->get_image_data());
@@ -2591,17 +2545,356 @@ auto Mainboard::render_16bpp() -> void
     if(data_iter == nullptr) {
         return;
     }
-    /* vertical top border */ {
-        const int rows = b.top;
-        const int cols = h.ht * h.cw;
+    /* vertical display */ {
+        const int rows = vga->frame_h[vga->frame_id ^ 1];
         for(int row = 0; row < rows; ++row) {
             if(remaining_lines >= 2) {
                 curr_line = data_iter;
                 data_iter = XCPC_WORD_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
                 next_line = data_iter;
                 data_iter = XCPC_WORD_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
+                remaining_lines -= 2;
+            }
+            else {
+                break;
+            }
+            const int hc = (1 + (scanline->ht < 63 ? scanline->ht : 63));
+            const int ht = (hc < image_chars ? hc : image_chars);
+            const HorzProps h = {
+                /* cw  : pixels */ (16),
+                /* ht  : chars  */ (ht),
+                /* hd  : chars  */ (0 + (scanline->de != 0 ? (scanline->hd < 52 ? scanline->hd : 52) : 0)),
+                /* hsp : chars  */ (0 + (scanline->hsp < ht ? scanline->hsp : ht)),
+            };
+            const int cols = h.hd;
+            const int lfts = ((h.ht - h.hsp) * h.cw);
+            const int rgts = ((h.hsp - h.hd) * h.cw);
+            /* horizontal left border */ {
                 pixel0 = scanline->color[16].pixel0;
                 pixel1 = scanline->color[16].pixel1;
+                for(int col = 0; col < lfts; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            /* horizontal active display */ {
+                switch(scanline->mode) {
+                    case 0x00: /* mode 0 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode0[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode0[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x01: /* mode 1 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode1[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode1[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x02: /* mode 2 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode2[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 4 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 5 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 6 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 7 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode2[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 4 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 5 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 6 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 7 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x03: /* mode 3 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode3[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode3[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    default:
+                        ::xcpc_log_alert("mode %d is not supported", scanline->mode);
+                        break;
+                }
+            }
+            /* horizontal right border */ {
+                pixel0 = scanline->color[16].pixel0;
+                pixel1 = scanline->color[16].pixel1;
+                for(int col = 0; col < rgts; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            /* horizontal padding */ {
+                const int pads = (image_width - (h.ht * h.cw));
+                for(int col = 0; col < pads; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            ++scanline;
+        }
+    }
+    /* vertical padding */ {
+        const int rows = (remaining_lines / 2);
+        const int cols = image_width;
+        for(int row = 0; row < rows; ++row) {
+            if(remaining_lines >= 2) {
+                curr_line = data_iter;
+                data_iter = XCPC_WORD_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
+                next_line = data_iter;
+                data_iter = XCPC_WORD_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
                 remaining_lines -= 2;
             }
             else {
@@ -2611,326 +2904,6 @@ auto Mainboard::render_16bpp() -> void
                 *curr_line++ = pixel0;
                 *next_line++ = pixel1;
             }
-            ++scanline;
-        }
-    }
-    /* vertical active display */ {
-        const int rows = v.vd;
-        const int cols = h.hd;
-        const int rass = v.ch;
-        const int lfts = b.lft;
-        const int rgts = b.rgt;
-        for(int row = 0; row < rows; ++row) {
-            for(int ras = 0; ras < rass; ++ras) {
-                if(remaining_lines >= 2) {
-                    curr_line = data_iter;
-                    data_iter = XCPC_WORD_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                    next_line = data_iter;
-                    data_iter = XCPC_WORD_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                    remaining_lines -= 2;
-                }
-                else {
-                    break;
-                }
-                /* horizontal left border */ {
-                    pixel0 = scanline->color[16].pixel0;
-                    pixel1 = scanline->color[16].pixel1;
-                    for(int col = 0; col < lfts; ++col) {
-                        *curr_line++ = pixel0;
-                        *next_line++ = pixel1;
-                    }
-                }
-                /* horizontal active display */ {
-                    switch(scanline->mode) {
-                        case 0x00: /* mode 0 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode0[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode0[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        case 0x01: /* mode 1 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode1[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode1[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        case 0x02: /* mode 2 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode2[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 4 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 5 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 6 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 7 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode2[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 4 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 5 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 6 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 7 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        default:
-                            ::xcpc_log_alert("mode %d is not supported", scanline->mode);
-                            break;
-                    }
-                }
-                /* horizontal right border */ {
-                    pixel0 = scanline->color[16].pixel0;
-                    pixel1 = scanline->color[16].pixel1;
-                    for(int col = 0; col < rgts; ++col) {
-                        *curr_line++ = pixel0;
-                        *next_line++ = pixel1;
-                    }
-                }
-                ++scanline;
-            }
-            address += h.hd;
-        }
-    }
-    /* vertical bottom border */ {
-        const int rows = b.bot;
-        const int cols = h.ht * h.cw;
-        for(int row = 0; row < rows; ++row) {
-            if(remaining_lines >= 2) {
-                curr_line = data_iter;
-                data_iter = XCPC_WORD_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                next_line = data_iter;
-                data_iter = XCPC_WORD_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                pixel0 = scanline->color[16].pixel0;
-                pixel1 = scanline->color[16].pixel1;
-                remaining_lines -= 2;
-            }
-            else {
-                break;
-            }
-            for(int col = 0; col < cols; ++col) {
-                *curr_line++ = pixel0;
-                *next_line++ = pixel1;
-            }
-            ++scanline;
         }
     }
     /* put image */ {
@@ -2940,39 +2913,14 @@ auto Mainboard::render_16bpp() -> void
 
 auto Mainboard::render_32bpp() -> void
 {
-    auto& vdc(*_vdc);
     auto& vga(*_vga);
-    auto* scanline = &vga->scanline[0];
+    auto* scanline = &vga->scanline[vga->frame_id ^ 1][0];
     const uint8_t* const mode0 = vga->mode0;
     const uint8_t* const mode1 = vga->mode1;
     const uint8_t* const mode2 = vga->mode2;
-    const uint8_t* const ram[4] = {
-        (*_ram[0])->data,
-        (*_ram[1])->data,
-        (*_ram[2])->data,
-        (*_ram[3])->data,
-    };
-    const HorzProps h = {
-        /* cw  : pixels */ (16),
-        /* ht  : chars  */ (1 + (vdc->regs.named.horizontal_total     < 63 ? vdc->regs.named.horizontal_total     : 63)),
-        /* hd  : chars  */ (0 + (vdc->regs.named.horizontal_displayed < 52 ? vdc->regs.named.horizontal_displayed : 52)),
-        /* hsp : chars  */ (0 + (vdc->regs.named.horizontal_sync_position)),
-        /* hsw : pixels */ (0 + ((vdc->regs.named.sync_width >> 0) & 0x0f)),
-    };
-    const VertProps v = {
-        /* ch  : pixels */ (1 + (vdc->regs.named.maximum_scanline_address)),
-        /* vt  : chars  */ (1 + (vdc->regs.named.vertical_total     < 40 ? vdc->regs.named.vertical_total     : 40)),
-        /* vd  : chars  */ (0 + (vdc->regs.named.vertical_displayed < 40 ? vdc->regs.named.vertical_displayed : 40)),
-        /* vsp : chars  */ (0 + (vdc->regs.named.vertical_sync_position)),
-        /* vsw : pixels */ (0 + ((vdc->regs.named.sync_width >> 4) & 0x0f)),
-    };
-    const Borders b = {
-        /* top : pixels */ ((v.vt - v.vsp) * v.ch) + vdc->regs.named.vertical_total_adjust,
-        /* bot : pixels */ ((v.vsp - v.vd) * v.ch),
-        /* lft : pixels */ ((h.ht - h.hsp) * h.cw),
-        /* rgt : pixels */ ((h.hsp - h.hd) * h.cw),
-    };
-    unsigned int   address         = ((vdc->regs.named.start_address_high << 8) | (vdc->regs.named.start_address_low  << 0));
+    const uint8_t* const mode3 = vga->mode3;
+    const int      image_width     = _dpy->get_image_width();
+    const int      image_chars     = (image_width / 16);
     const uint32_t bytes_per_line  = _dpy->get_image_bpl();
     int            remaining_lines = _dpy->get_image_height();
     uint32_t*      data_iter       = XCPC_LONG_PTR(_dpy->get_image_data());
@@ -2984,17 +2932,356 @@ auto Mainboard::render_32bpp() -> void
     if(data_iter == nullptr) {
         return;
     }
-    /* vertical top border */ {
-        const int rows = b.top;
-        const int cols = h.ht * h.cw;
+    /* vertical display */ {
+        const int rows = vga->frame_h[vga->frame_id ^ 1];
         for(int row = 0; row < rows; ++row) {
             if(remaining_lines >= 2) {
                 curr_line = data_iter;
                 data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
                 next_line = data_iter;
                 data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
+                remaining_lines -= 2;
+            }
+            else {
+                break;
+            }
+            const int hc = (1 + (scanline->ht < 63 ? scanline->ht : 63));
+            const int ht = (hc < image_chars ? hc : image_chars);
+            const HorzProps h = {
+                /* cw  : pixels */ (16),
+                /* ht  : chars  */ (ht),
+                /* hd  : chars  */ (0 + (scanline->de != 0 ? (scanline->hd < 52 ? scanline->hd : 52) : 0)),
+                /* hsp : chars  */ (0 + (scanline->hsp < ht ? scanline->hsp : ht)),
+            };
+            const int cols = h.hd;
+            const int lfts = ((h.ht - h.hsp) * h.cw);
+            const int rgts = ((h.hsp - h.hd) * h.cw);
+            /* horizontal left border */ {
                 pixel0 = scanline->color[16].pixel0;
                 pixel1 = scanline->color[16].pixel1;
+                for(int col = 0; col < lfts; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            /* horizontal active display */ {
+                switch(scanline->mode) {
+                    case 0x00: /* mode 0 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode0[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode0[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x01: /* mode 1 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode1[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode1[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x02: /* mode 2 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode2[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 4 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 5 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 6 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 7 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode2[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 4 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 5 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 6 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 7 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel1;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x03: /* mode 3 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode3[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode3[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel1;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    default:
+                        ::xcpc_log_alert("mode %d is not supported", scanline->mode);
+                        break;
+                }
+            }
+            /* horizontal right border */ {
+                pixel0 = scanline->color[16].pixel0;
+                pixel1 = scanline->color[16].pixel1;
+                for(int col = 0; col < rgts; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            /* horizontal padding */ {
+                const int pads = (image_width - (h.ht * h.cw));
+                for(int col = 0; col < pads; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            ++scanline;
+        }
+    }
+    /* vertical padding */ {
+        const int rows = (remaining_lines / 2);
+        const int cols = image_width;
+        for(int row = 0; row < rows; ++row) {
+            if(remaining_lines >= 2) {
+                curr_line = data_iter;
+                data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
+                next_line = data_iter;
+                data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
                 remaining_lines -= 2;
             }
             else {
@@ -3004,326 +3291,6 @@ auto Mainboard::render_32bpp() -> void
                 *curr_line++ = pixel0;
                 *next_line++ = pixel1;
             }
-            ++scanline;
-        }
-    }
-    /* vertical active display */ {
-        const int rows = v.vd;
-        const int cols = h.hd;
-        const int rass = v.ch;
-        const int lfts = b.lft;
-        const int rgts = b.rgt;
-        for(int row = 0; row < rows; ++row) {
-            for(int ras = 0; ras < rass; ++ras) {
-                if(remaining_lines >= 2) {
-                    curr_line = data_iter;
-                    data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                    next_line = data_iter;
-                    data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                    remaining_lines -= 2;
-                }
-                else {
-                    break;
-                }
-                /* horizontal left border */ {
-                    pixel0 = scanline->color[16].pixel0;
-                    pixel1 = scanline->color[16].pixel1;
-                    for(int col = 0; col < lfts; ++col) {
-                        *curr_line++ = pixel0;
-                        *next_line++ = pixel1;
-                    }
-                }
-                /* horizontal active display */ {
-                    switch(scanline->mode) {
-                        case 0x00: /* mode 0 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode0[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode0[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        case 0x01: /* mode 1 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode1[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode1[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel1;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        case 0x02: /* mode 2 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode2[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 4 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 5 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 6 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 7 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode2[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 4 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 5 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 6 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 7 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel1;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        default:
-                            ::xcpc_log_alert("mode %d is not supported", scanline->mode);
-                            break;
-                    }
-                }
-                /* horizontal right border */ {
-                    pixel0 = scanline->color[16].pixel0;
-                    pixel1 = scanline->color[16].pixel1;
-                    for(int col = 0; col < rgts; ++col) {
-                        *curr_line++ = pixel0;
-                        *next_line++ = pixel1;
-                    }
-                }
-                ++scanline;
-            }
-            address += h.hd;
-        }
-    }
-    /* vertical bottom border */ {
-        const int rows = b.bot;
-        const int cols = h.ht * h.cw;
-        for(int row = 0; row < rows; ++row) {
-            if(remaining_lines >= 2) {
-                curr_line = data_iter;
-                data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                next_line = data_iter;
-                data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                pixel0 = scanline->color[16].pixel0;
-                pixel1 = scanline->color[16].pixel1;
-                remaining_lines -= 2;
-            }
-            else {
-                break;
-            }
-            for(int col = 0; col < cols; ++col) {
-                *curr_line++ = pixel0;
-                *next_line++ = pixel1;
-            }
-            ++scanline;
         }
     }
     /* put image */ {
@@ -3333,39 +3300,14 @@ auto Mainboard::render_32bpp() -> void
 
 auto Mainboard::render_rgba() -> void
 {
-    auto& vdc(*_vdc);
     auto& vga(*_vga);
-    auto* scanline = &vga->scanline[0];
+    auto* scanline = &vga->scanline[vga->frame_id ^ 1][0];
     const uint8_t* const mode0 = vga->mode0;
     const uint8_t* const mode1 = vga->mode1;
     const uint8_t* const mode2 = vga->mode2;
-    const uint8_t* const ram[4] = {
-        (*_ram[0])->data,
-        (*_ram[1])->data,
-        (*_ram[2])->data,
-        (*_ram[3])->data,
-    };
-    const HorzProps h = {
-        /* cw  : pixels */ (16),
-        /* ht  : chars  */ (1 + (vdc->regs.named.horizontal_total     < 63 ? vdc->regs.named.horizontal_total     : 63)),
-        /* hd  : chars  */ (0 + (vdc->regs.named.horizontal_displayed < 52 ? vdc->regs.named.horizontal_displayed : 52)),
-        /* hsp : chars  */ (0 + (vdc->regs.named.horizontal_sync_position)),
-        /* hsw : pixels */ (0 + ((vdc->regs.named.sync_width >> 0) & 0x0f)),
-    };
-    const VertProps v = {
-        /* ch  : pixels */ (1 + (vdc->regs.named.maximum_scanline_address)),
-        /* vt  : chars  */ (1 + (vdc->regs.named.vertical_total     < 40 ? vdc->regs.named.vertical_total     : 40)),
-        /* vd  : chars  */ (0 + (vdc->regs.named.vertical_displayed < 40 ? vdc->regs.named.vertical_displayed : 40)),
-        /* vsp : chars  */ (0 + (vdc->regs.named.vertical_sync_position)),
-        /* vsw : pixels */ (0 + ((vdc->regs.named.sync_width >> 4) & 0x0f)),
-    };
-    const Borders b = {
-        /* top : pixels */ ((v.vt - v.vsp) * v.ch) + vdc->regs.named.vertical_total_adjust,
-        /* bot : pixels */ ((v.vsp - v.vd) * v.ch),
-        /* lft : pixels */ ((h.ht - h.hsp) * h.cw),
-        /* rgt : pixels */ ((h.hsp - h.hd) * h.cw),
-    };
-    unsigned int   address         = ((vdc->regs.named.start_address_high << 8) | (vdc->regs.named.start_address_low  << 0));
+    const uint8_t* const mode3 = vga->mode3;
+    const int      image_width     = _dpy->get_image_width();
+    const int      image_chars     = (image_width / 16);
     const uint32_t bytes_per_line  = _dpy->get_image_bpl();
     int            remaining_lines = _dpy->get_image_height();
     uint32_t*      data_iter       = XCPC_LONG_PTR(_dpy->get_image_data());
@@ -3377,17 +3319,356 @@ auto Mainboard::render_rgba() -> void
     if(data_iter == nullptr) {
         return;
     }
-    /* vertical top border */ {
-        const int rows = b.top;
-        const int cols = h.ht * h.cw;
+    /* vertical display */ {
+        const int rows = vga->frame_h[vga->frame_id ^ 1];
         for(int row = 0; row < rows; ++row) {
             if(remaining_lines >= 2) {
                 curr_line = data_iter;
                 data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
                 next_line = data_iter;
                 data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
+                remaining_lines -= 2;
+            }
+            else {
+                break;
+            }
+            const int hc = (1 + (scanline->ht < 63 ? scanline->ht : 63));
+            const int ht = (hc < image_chars ? hc : image_chars);
+            const HorzProps h = {
+                /* cw  : pixels */ (16),
+                /* ht  : chars  */ (ht),
+                /* hd  : chars  */ (0 + (scanline->de != 0 ? (scanline->hd < 52 ? scanline->hd : 52) : 0)),
+                /* hsp : chars  */ (0 + (scanline->hsp < ht ? scanline->hsp : ht)),
+            };
+            const int cols = h.hd;
+            const int lfts = ((h.ht - h.hsp) * h.cw);
+            const int rgts = ((h.hsp - h.hd) * h.cw);
+            /* horizontal left border */ {
                 pixel0 = scanline->color[16].pixel0;
                 pixel1 = scanline->color[16].pixel0;
+                for(int col = 0; col < lfts; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            /* horizontal active display */ {
+                switch(scanline->mode) {
+                    case 0x00: /* mode 0 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode0[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode0[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x01: /* mode 1 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode1[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode1[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x03].pixel0;
+                                        pixel1 = scanline->color[byte & 0x03].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 2;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x02: /* mode 2 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode2[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 4 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 5 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 6 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 7 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode2[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 2 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 3 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 4 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 5 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 6 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                    /* render pixel 7 */ {
+                                        pixel0 = scanline->color[byte & 0x01].pixel0;
+                                        pixel1 = scanline->color[byte & 0x01].pixel0;
+                                        *curr_line++ = pixel0;
+                                        *next_line++ = pixel1;
+                                        byte >>= 1;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    case 0x03: /* mode 3 */
+                        {
+                            for(int col = 0; col < cols; ++col) {
+                                if(col >= h.hsp) {
+                                    break;
+                                }
+                                /* process 1st byte */ {
+                                    uint8_t byte = mode3[scanline->data[(col * 2) + 0]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                                /* process 2nd byte */ {
+                                    uint8_t byte = mode3[scanline->data[(col * 2) + 1]];
+                                    /* render pixel 0 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                    /* render pixel 1 */ {
+                                        pixel0 = scanline->color[byte & 0x0f].pixel0;
+                                        pixel1 = scanline->color[byte & 0x0f].pixel0;
+                                        *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
+                                        *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
+                                        byte >>= 4;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    default:
+                        ::xcpc_log_alert("mode %d is not supported", scanline->mode);
+                        break;
+                }
+            }
+            /* horizontal right border */ {
+                pixel0 = scanline->color[16].pixel0;
+                pixel1 = scanline->color[16].pixel0;
+                for(int col = 0; col < rgts; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            /* horizontal padding */ {
+                const int pads = (image_width - (h.ht * h.cw));
+                for(int col = 0; col < pads; ++col) {
+                    *curr_line++ = pixel0;
+                    *next_line++ = pixel1;
+                }
+            }
+            ++scanline;
+        }
+    }
+    /* vertical padding */ {
+        const int rows = (remaining_lines / 2);
+        const int cols = image_width;
+        for(int row = 0; row < rows; ++row) {
+            if(remaining_lines >= 2) {
+                curr_line = data_iter;
+                data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
+                next_line = data_iter;
+                data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
                 remaining_lines -= 2;
             }
             else {
@@ -3397,326 +3678,6 @@ auto Mainboard::render_rgba() -> void
                 *curr_line++ = pixel0;
                 *next_line++ = pixel1;
             }
-            ++scanline;
-        }
-    }
-    /* vertical active display */ {
-        const int rows = v.vd;
-        const int cols = h.hd;
-        const int rass = v.ch;
-        const int lfts = b.lft;
-        const int rgts = b.rgt;
-        for(int row = 0; row < rows; ++row) {
-            for(int ras = 0; ras < rass; ++ras) {
-                if(remaining_lines >= 2) {
-                    curr_line = data_iter;
-                    data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                    next_line = data_iter;
-                    data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                    remaining_lines -= 2;
-                }
-                else {
-                    break;
-                }
-                /* horizontal left border */ {
-                    pixel0 = scanline->color[16].pixel0;
-                    pixel1 = scanline->color[16].pixel0;
-                    for(int col = 0; col < lfts; ++col) {
-                        *curr_line++ = pixel0;
-                        *next_line++ = pixel1;
-                    }
-                }
-                /* horizontal active display */ {
-                    switch(scanline->mode) {
-                        case 0x00: /* mode 0 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode0[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode0[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x0f].pixel0;
-                                            pixel1 = scanline->color[byte & 0x0f].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 4;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        case 0x01: /* mode 1 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode1[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode1[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x03].pixel0;
-                                            pixel1 = scanline->color[byte & 0x03].pixel0;
-                                            *curr_line++ = pixel0; *curr_line++ = pixel0;
-                                            *next_line++ = pixel1; *next_line++ = pixel1;
-                                            byte >>= 2;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        case 0x02: /* mode 2 */
-                            {
-                                for(int col = 0; col < cols; ++col) {
-                                    const uint16_t addr = ((address & 0x3000) << 2) | ((ras & 0x0007) << 11) | (((address + col) & 0x03ff) << 1);
-                                    const uint16_t bank = ((addr >> 14) & 0x0003);
-                                    const uint16_t disp = ((addr >>  0) & 0x3fff);
-                                    if(col >= h.hsp) {
-                                        break;
-                                    }
-                                    /* process 1st byte */ {
-                                        uint8_t byte = mode2[ram[bank][disp | 0]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 4 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 5 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 6 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 7 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                    }
-                                    /* process 2nd byte */ {
-                                        uint8_t byte = mode2[ram[bank][disp | 1]];
-                                        /* render pixel 0 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 1 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 2 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 3 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 4 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 5 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 6 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                        /* render pixel 7 */ {
-                                            pixel0 = scanline->color[byte & 0x01].pixel0;
-                                            pixel1 = scanline->color[byte & 0x01].pixel0;
-                                            *curr_line++ = pixel0;
-                                            *next_line++ = pixel1;
-                                            byte >>= 1;
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        default:
-                            ::xcpc_log_alert("mode %d is not supported", scanline->mode);
-                            break;
-                    }
-                }
-                /* horizontal right border */ {
-                    pixel0 = scanline->color[16].pixel0;
-                    pixel1 = scanline->color[16].pixel0;
-                    for(int col = 0; col < rgts; ++col) {
-                        *curr_line++ = pixel0;
-                        *next_line++ = pixel1;
-                    }
-                }
-                ++scanline;
-            }
-            address += h.hd;
-        }
-    }
-    /* vertical bottom border */ {
-        const int rows = b.bot;
-        const int cols = h.ht * h.cw;
-        for(int row = 0; row < rows; ++row) {
-            if(remaining_lines >= 2) {
-                curr_line = data_iter;
-                data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                next_line = data_iter;
-                data_iter = XCPC_LONG_PTR(XCPC_BYTE_PTR(data_iter) + bytes_per_line);
-                pixel0 = scanline->color[16].pixel0;
-                pixel1 = scanline->color[16].pixel0;
-                remaining_lines -= 2;
-            }
-            else {
-                break;
-            }
-            for(int col = 0; col < cols; ++col) {
-                *curr_line++ = pixel0;
-                *next_line++ = pixel1;
-            }
-            ++scanline;
         }
     }
     /* put image */ {
@@ -4168,10 +4129,13 @@ auto Mainboard::vga_setup_rmr(vga::Instance& instance, uint8_t value) -> uint8_t
 
 auto Mainboard::vdc_hsync(vdc::Instance& instance, uint8_t hsync) -> uint8_t
 {
+    auto& vdc(*_vdc);
     auto& vga(*_vga);
 
     auto on_rising_edge = [&]() -> void
     {
+        const uint8_t enabled = (vdc->core.vcc < vdc->regs.named.vertical_displayed ? 1 : 0);
+        vga.assert_geometry(vdc->regs.named.horizontal_total, vdc->regs.named.horizontal_displayed, vdc->regs.named.horizontal_sync_position, enabled);
         vga.assert_hsync(hsync);
     };
 

@@ -79,14 +79,16 @@ struct State
     } regs;
     struct
     {
-        uint8_t hcc; /* horizontal char counter */
-        uint8_t vcc; /* vertical char counter   */
-        uint8_t slc; /* scanline counter        */
-        uint8_t vac; /* vertical adjust counter */
-        uint8_t hsc; /* horizontal sync counter */
-        uint8_t vsc; /* vertical sync counter   */
-        uint8_t hsync_signal;
-        uint8_t vsync_signal;
+        uint8_t  hcc; /* horizontal char counter */
+        uint8_t  vcc; /* vertical char counter   */
+        uint8_t  slc; /* scanline counter        */
+        uint8_t  vac; /* vertical adjust counter */
+        uint8_t  hsc; /* horizontal sync counter */
+        uint8_t  vsc; /* vertical sync counter   */
+        uint8_t  hsync_signal;
+        uint8_t  vsync_signal;
+        uint16_t mar; /* memory address of row   */
+        uint16_t mal; /* memory address of line  */
     } core;
 };
 

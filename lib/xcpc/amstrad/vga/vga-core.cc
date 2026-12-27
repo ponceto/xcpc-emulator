@@ -122,9 +122,7 @@ struct StateTraits final
         uint32_t index = 0;
         for(auto& value : state.mode3) {
             value = ((index & BIT7) >> 7) | ((index & BIT3) >> 2)
-                  | ((index & BIT6) >> 4) | ((index & BIT2) << 1)
-                  | ((index & BIT5) >> 1) | ((index & BIT1) << 4)
-                  | ((index & BIT4) << 2) | ((index & BIT0) << 7)
+                  | ((index & BIT6) >> 2) | ((index & BIT2) << 3)
                   ;
             ++index;
         }
@@ -137,17 +135,49 @@ struct StateTraits final
             ink &= 0;
         }
         state.rmr &= 0;
+        state.mode &= 0;
         state.r52 &= 0;
         state.r02 &= 0;
         state.frame_x &= 0;
         state.frame_y &= 0;
-        for(auto& scanline : state.scanline) {
-            scanline = Scanline();
+        state.frame_id &= 0;
+        for(auto& frame_h : state.frame_h) {
+            frame_h &= 0;
+        }
+        for(auto& frame : state.scanline) {
+            for(auto& scanline : frame) {
+                scanline = Scanline();
+            }
         }
     }
 
     static inline auto clock(State& state) -> void
     {
+    }
+
+    static inline auto clear_line(State& state) -> void
+    {
+        for(auto& data : state.scanline[state.frame_id][state.frame_y].data) {
+            data &= 0;
+        }
+    }
+
+    static inline auto next_frame(State& state) -> void
+    {
+        state.frame_h[state.frame_id]  = state.frame_y;
+        state.frame_id                ^= 1;
+        state.frame_y                 &= 0;
+        clear_line(state);
+    }
+
+    static inline auto next_line(State& state) -> void
+    {
+        if(++state.frame_y < 576) {
+            clear_line(state);
+        }
+        else {
+            next_frame(state);
+        }
     }
 };
 
@@ -222,21 +252,18 @@ auto Instance::assert_hsync(uint8_t hsync) -> void
 {
     auto on_rising_edge = [&]() -> void
     {
-        if(++_state.frame_y < 576) {
-            Scanline& scanline(_state.scanline[_state.frame_y]);
-            scanline.mode = (_state.rmr & 0x03);
-            int index = 0;
-            for(const auto ink : _state.ink) {
-                auto& entry(scanline.color[index]);
-                entry.ink    = ink;
-                entry.pixel0 = _state.colormap.pixel0[ink];
-                entry.pixel1 = _state.colormap.pixel1[ink];
-                ++index;
-            }
+        Scanline& scanline(_state.scanline[_state.frame_id][_state.frame_y]);
+        scanline.mode = _state.mode;
+        _state.mode   = (_state.rmr & 0x03);
+        int index = 0;
+        for(const auto ink : _state.ink) {
+            auto& entry(scanline.color[index]);
+            entry.ink    = ink;
+            entry.pixel0 = _state.colormap.pixel0[ink];
+            entry.pixel1 = _state.colormap.pixel1[ink];
+            ++index;
         }
-        else {
-            _state.frame_y = 575;
-        }
+        StateTraits::next_line(_state);
     };
 
     auto on_falling_edge = [&]() -> void
@@ -267,7 +294,9 @@ auto Instance::assert_vsync(uint8_t vsync) -> void
 {
     auto on_rising_edge = [&]() -> void
     {
-        _state.frame_y = 0;
+        if(_state.frame_y != 0) {
+            StateTraits::next_frame(_state);
+        }
         _state.r02 = 2;
     };
 
@@ -281,6 +310,26 @@ auto Instance::assert_vsync(uint8_t vsync) -> void
     else {
         on_falling_edge();
     }
+}
+
+auto Instance::assert_data(const uint8_t column, const uint8_t byte0, const uint8_t byte1) -> void
+{
+    Scanline& scanline(_state.scanline[_state.frame_id][_state.frame_y]);
+
+    if(column < 64) {
+        scanline.data[(column * 2) + 0] = byte0;
+        scanline.data[(column * 2) + 1] = byte1;
+    }
+}
+
+auto Instance::assert_geometry(const uint8_t total, const uint8_t displayed, const uint8_t sync_position, const uint8_t enabled) -> void
+{
+    Scanline& scanline(_state.scanline[_state.frame_id][_state.frame_y]);
+
+    scanline.ht  = total;
+    scanline.hd  = displayed;
+    scanline.hsp = sync_position;
+    scanline.de  = enabled;
 }
 
 }
