@@ -220,9 +220,6 @@ struct SoundTraits final
 
     static inline auto clock(Sound& sound) -> void
     {
-        if(sound.period == 0) {
-            return;
-        }
         if(++sound.counter >= sound.period) {
             sound.counter &= 0;
             sound.phase   ^= 1;
@@ -296,9 +293,6 @@ struct NoiseTraits final
 
     static inline auto clock(Noise& noise) -> void
     {
-        if(noise.period == 0) {
-            return;
-        }
         if(++noise.counter >= noise.period) {
             noise.counter &= 0;
             const uint32_t lfsr = noise.shift;
