@@ -98,7 +98,7 @@ dsk_err_t tios_open(DSK_PDRIVER pDriver, const char *name, char *nameout)
 	}	
 /* Comms channels open. See if the user provided a baud rate */	
 	self->baud = 9600;
-	sep = strchr(name, ',');
+	sep = (char *)strchr(name, ',');	/* [xcpc] name is const */
 /* If the filename has a comma, then the bit after the comma is options. 
  *
  * Option syntax is:
@@ -126,7 +126,7 @@ dsk_err_t tios_open(DSK_PDRIVER pDriver, const char *name, char *nameout)
 	tcgetattr(self->outfd, &t);
 	set_params(self, &t);
 	tcsetattr(self->outfd, TCSADRAIN, &t);
-	sep = strchr(name, ',');
+	sep = (char *)strchr(name, ',');	/* [xcpc] name is const */
 	if (sep) strcpy(nameout, sep + 1);
 	else	 strcpy(nameout, "");	
 	CRC_Init(crc16tab);

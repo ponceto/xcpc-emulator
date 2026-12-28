@@ -222,14 +222,16 @@ static char *rcpmfs_mkname(RCPMFS_DSK_DRIVER *self, const char *filename)
 {
 	static char buf[PATH_MAX + 20];
 	char *target;
+	size_t len;	/* [xcpc] */
 
 	strncpy(buf, self->rc_dir, PATH_MAX - 1);
 	buf[PATH_MAX - 1] = 0;
 	target = buf + strlen(buf);
 	target[0] = SEPARATOR;
 	++target;
-	strncpy(target, filename, 18);
-	target[18] = 0;
+	len = strnlen(filename, 18);	/* [xcpc] same result as strncpy(), without -Wstringop-truncation */
+	memcpy(target, filename, len);
+	target[len] = 0;
 	return buf;
 }
 
