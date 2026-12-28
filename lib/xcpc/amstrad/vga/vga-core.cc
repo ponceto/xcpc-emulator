@@ -41,7 +41,9 @@ struct BasicTraits
 {
     using State     = vga::State;
     using Colormap  = vga::Colormap;
-    using Scanline  = vga::Scanline;
+    using Cell      = vga::Cell;
+    using InkEvent  = vga::InkEvent;
+    using Frame     = vga::Frame;
     using Instance  = vga::Instance;
     using Interface = vga::Interface;
 
@@ -53,6 +55,14 @@ struct BasicTraits
     static constexpr uint8_t BIT5 = 0x20;
     static constexpr uint8_t BIT6 = 0x40;
     static constexpr uint8_t BIT7 = 0x80;
+
+    static constexpr uint8_t  HSYNC_DELAY = 2;
+    static constexpr uint8_t  HSYNC_WIDTH = 4;
+    static constexpr uint8_t  VSYNC_DELAY = 2;
+    static constexpr uint8_t  VSYNC_WIDTH = 4;
+    static constexpr uint16_t BEAM_X0     = 6;
+    static constexpr uint16_t BEAM_Y0     = 2;
+    static constexpr uint16_t BEAM_XMAX   = 128;
 };
 
 }
@@ -138,45 +148,113 @@ struct StateTraits final
         state.mode &= 0;
         state.r52 &= 0;
         state.r02 &= 0;
-        state.frame_x &= 0;
-        state.frame_y &= 0;
+        state.hsync &= 0;
+        state.hsync_count &= 0;
+        state.hsync_blank &= 0;
+        state.vsync_delay &= 0;
+        state.vsync_count &= 0;
+        state.beam_x = BEAM_X0;
+        state.beam_y &= 0;
         state.frame_id &= 0;
-        for(auto& frame_h : state.frame_h) {
-            frame_h &= 0;
-        }
-        for(auto& frame : state.scanline) {
-            for(auto& scanline : frame) {
-                scanline = Scanline();
-            }
-        }
+        clear_frames(state);
     }
 
     static inline auto clock(State& state) -> void
     {
-    }
-
-    static inline auto clear_line(State& state) -> void
-    {
-        for(auto& data : state.scanline[state.frame_id][state.frame_y].data) {
-            data &= 0;
+        if(state.hsync != 0) {
+            if(state.hsync_count < 0xff) {
+                ++state.hsync_count;
+            }
+            if(state.hsync_count == (HSYNC_DELAY + 1)) {
+                state.hsync_blank = 1;
+            }
+            else if((state.hsync_count == (HSYNC_DELAY + HSYNC_WIDTH + 1)) && (state.hsync_blank != 0)) {
+                state.hsync_blank = 0;
+                next_line(state);
+            }
         }
     }
 
-    static inline auto next_frame(State& state) -> void
+    static inline auto clear_frames(State& state) -> void
     {
-        state.frame_h[state.frame_id]  = state.frame_y;
-        state.frame_id                ^= 1;
-        state.frame_y                 &= 0;
-        clear_line(state);
+        for(auto& frame : state.frame) {
+            frame.height &= 0;
+            frame.events &= 0;
+            static_cast<void>(::memcpy(frame.ink, state.ink, sizeof(frame.ink)));
+            for(auto& line : frame.cell) {
+                for(auto& cell : line) {
+                    cell.byte0 = 0x00;
+                    cell.byte1 = 0x00;
+                    cell.flags = Instance::CELL_BLANK;
+                }
+            }
+        }
+    }
+
+    static inline auto fill_cells(State& state, const int y, const int first, const int last, const uint8_t flags) -> void
+    {
+        if(y < Instance::FRAME_LINES) {
+            Cell* const line = state.frame[state.frame_id].cell[y];
+            for(int x = first; (x < last) && (x < Instance::FRAME_CELLS); ++x) {
+                line[x].byte0 = 0x00;
+                line[x].byte1 = 0x00;
+                line[x].flags = flags;
+            }
+        }
+    }
+
+    static inline auto put_event(State& state) -> void
+    {
+        Frame& frame(state.frame[state.frame_id]);
+
+        if(frame.events < Instance::FRAME_EVENTS) {
+            InkEvent& event(frame.event[frame.events++]);
+            event.y   = state.beam_y;
+            event.x   = (state.beam_x < Instance::FRAME_CELLS ? state.beam_x : Instance::FRAME_CELLS);
+            event.pen = state.pen;
+            event.ink = state.ink[state.pen];
+        }
+    }
+
+    static inline auto next_frame(State& state, const uint16_t beam_y) -> void
+    {
+        /* terminate the current frame */ {
+            Frame& frame(state.frame[state.frame_id]);
+            fill_cells(state, state.beam_y, state.beam_x, Instance::FRAME_CELLS, 0x00);
+            frame.height = (state.beam_y < Instance::FRAME_LINES ? (state.beam_y + 1) : Instance::FRAME_LINES);
+        }
+        /* start the next frame */ {
+            state.frame_id ^= 1;
+            state.beam_y    = beam_y;
+            Frame& frame(state.frame[state.frame_id]);
+            frame.events &= 0;
+            static_cast<void>(::memcpy(frame.ink, state.ink, sizeof(frame.ink)));
+            for(int y = 0; y < beam_y; ++y) {
+                fill_cells(state, y, 0, Instance::FRAME_CELLS, Instance::CELL_BLANK);
+            }
+            fill_cells(state, state.beam_y, 0, state.beam_x, Instance::CELL_BLANK);
+        }
     }
 
     static inline auto next_line(State& state) -> void
     {
-        if(++state.frame_y < 576) {
-            clear_line(state);
+        fill_cells(state, state.beam_y, state.beam_x, Instance::FRAME_CELLS, 0x00);
+        state.beam_x = BEAM_X0;
+        if(++state.beam_y < Instance::FRAME_LINES) {
+            fill_cells(state, state.beam_y, 0, state.beam_x, Instance::CELL_BLANK);
         }
         else {
-            next_frame(state);
+            next_frame(state, 0);
+        }
+    }
+
+    static inline auto next_field(State& state) -> void
+    {
+        if(state.beam_y > BEAM_Y0) {
+            next_frame(state, (BEAM_Y0 - 1));
+        }
+        else {
+            state.beam_y = (BEAM_Y0 - 1);
         }
     }
 };
@@ -228,6 +306,7 @@ auto Instance::set_value(uint8_t value) -> uint8_t
             break;
         case 1: /* ink */
             _state.ink[_state.pen] = (value & 0x1f);
+            StateTraits::put_event(_state);
             break;
         case 2: /* interrupt control, rom configuration and screen mode */
             _state.rmr = (value & 0x1f);
@@ -252,22 +331,27 @@ auto Instance::assert_hsync(uint8_t hsync) -> void
 {
     auto on_rising_edge = [&]() -> void
     {
-        Scanline& scanline(_state.scanline[_state.frame_id][_state.frame_y]);
-        scanline.mode = _state.mode;
-        _state.mode   = (_state.rmr & 0x03);
-        int index = 0;
-        for(const auto ink : _state.ink) {
-            auto& entry(scanline.color[index]);
-            entry.ink    = ink;
-            entry.pixel0 = _state.colormap.pixel0[ink];
-            entry.pixel1 = _state.colormap.pixel1[ink];
-            ++index;
+        _state.mode        = (_state.rmr & 0x03);
+        _state.hsync       = 1;
+        _state.hsync_count = 0;
+        if(_state.vsync_count != 0) {
+            --_state.vsync_count;
         }
-        StateTraits::next_line(_state);
+        if(_state.vsync_delay != 0) {
+            if(--_state.vsync_delay == 0) {
+                _state.vsync_count = StateTraits::VSYNC_WIDTH;
+                StateTraits::next_field(_state);
+            }
+        }
     };
 
     auto on_falling_edge = [&]() -> void
     {
+        _state.hsync = 0;
+        if(_state.hsync_blank != 0) {
+            _state.hsync_blank = 0;
+            StateTraits::next_line(_state);
+        }
         if(++_state.r52 == 52) {
             _state.r52 = 0;
             _interface.vga_raise_int(*this, 0);
@@ -294,10 +378,8 @@ auto Instance::assert_vsync(uint8_t vsync) -> void
 {
     auto on_rising_edge = [&]() -> void
     {
-        if(_state.frame_y != 0) {
-            StateTraits::next_frame(_state);
-        }
-        _state.r02 = 2;
+        _state.vsync_delay = StateTraits::VSYNC_DELAY;
+        _state.r02         = 2;
     };
 
     auto on_falling_edge = [&]() -> void
@@ -312,24 +394,24 @@ auto Instance::assert_vsync(uint8_t vsync) -> void
     }
 }
 
-auto Instance::assert_data(const uint8_t column, const uint8_t byte0, const uint8_t byte1) -> void
+auto Instance::assert_cell(const uint8_t enabled, const uint8_t byte0, const uint8_t byte1) -> void
 {
-    Scanline& scanline(_state.scanline[_state.frame_id][_state.frame_y]);
-
-    if(column < 64) {
-        scanline.data[(column * 2) + 0] = byte0;
-        scanline.data[(column * 2) + 1] = byte1;
+    if((_state.beam_x < FRAME_CELLS) && (_state.beam_y < FRAME_LINES)) {
+        Cell& cell(_state.frame[_state.frame_id].cell[_state.beam_y][_state.beam_x]);
+        cell.byte0 = byte0;
+        cell.byte1 = byte1;
+        cell.flags = (_state.mode & CELL_MODE)
+                   | (enabled != 0 ? CELL_DISPLAY : 0x00)
+                   | (((_state.hsync_blank != 0) || (_state.vsync_count != 0)) ? CELL_BLANK : 0x00);
+    }
+    if(++_state.beam_x >= StateTraits::BEAM_XMAX) {
+        StateTraits::next_line(_state);
     }
 }
 
-auto Instance::assert_geometry(const uint8_t total, const uint8_t displayed, const uint8_t sync_position, const uint8_t enabled) -> void
+auto Instance::clear_frames() -> void
 {
-    Scanline& scanline(_state.scanline[_state.frame_id][_state.frame_y]);
-
-    scanline.ht  = total;
-    scanline.hd  = displayed;
-    scanline.hsp = sync_position;
-    scanline.de  = enabled;
+    StateTraits::clear_frames(_state);
 }
 
 }
