@@ -784,6 +784,7 @@ auto ControlsMenu::build() -> void
     auto build_emulator_pause = [&]() -> void
     {
         _emulator_pause.create_menu_item_with_label(_("Pause"));
+        _emulator_pause.set_accel(GDK_KEY_Pause, GdkModifierType(0));
         _emulator_pause.add_activate_callback(G_CALLBACK(&Callbacks::on_emulator_pause), &_application);
         _menu.append(_emulator_pause);
     };
@@ -2826,7 +2827,7 @@ auto Application::on_startup() -> void
             }
         }
         else {
-            _machine->set_renderer_type("ximage");
+            _machine->set_renderer_type("opengl");
         }
     };
 

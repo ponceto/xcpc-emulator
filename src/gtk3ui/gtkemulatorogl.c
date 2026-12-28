@@ -776,7 +776,7 @@ gboolean gem_keyboard_ogl_preprocess(GtkWidget* widget, GemKeyboard* keyboard, X
             }
             return TRUE;
         }
-        if((keysym >= XK_F1) && (keysym <= XK_F35)) {
+        if(((keysym >= XK_F1) && (keysym <= XK_F35)) || (keysym == XK_Pause)) {
             g_signal_emit(G_OBJECT(widget), emulator_ogl_signals[SIG_HOTKEY], 0, &keysym);
             return TRUE;
         }

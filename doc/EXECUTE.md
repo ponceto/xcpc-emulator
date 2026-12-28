@@ -135,7 +135,7 @@ You can adjust audio parameters if they are not good by default.
   - `XCPC_AUDIO_SAMPLERATE`: the sample rate, for example `11025`, `22050`, `44100`, `48000`
   - `XCPC_AUDIO_PERIODSIZEINMILLISECONDS`: the audio period size in milliseconds
 
-When a variable is not set, the default of the audio device is used. A channel count other than `1`, `2` or `4` gives no sound, including the default layout of a 5.1 or 7.1 device: set `XCPC_AUDIO_CHANNELS` to `2` in that case.
+When a variable is not set, the default of the audio device is used. A channel count other than `1`, `2` or `4` gives no sound, including the default layout of a 5.1 or 7.1 device: set `XCPC_AUDIO_CHANNELS` to `2` in that case. A channel count above `254` (or negative) is ignored with a warning, and the default of the audio device is used.
 
 Example for low-end hardware:
 
@@ -171,6 +171,7 @@ Some Hotkeys/shortcuts are available:
   - `F7` for removing disk from drive A.
   - `F8` for inserting disk into drive B.
   - `F9` for removing disk from drive B.
+  - `Pause` for pausing the emulator (`Controls > Play` or the play button resumes it).
 
 ### KEYBOARD
 

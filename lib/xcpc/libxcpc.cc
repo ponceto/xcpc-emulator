@@ -1324,7 +1324,11 @@ struct MiniAudioConfigTraits final
             const char* value = ::getenv("XCPC_AUDIO_CHANNELS");
 
             if(value != nullptr) {
-                return ::atoi(value);
+                const uint32_t channels = ::atoi(value);
+                if(channels <= MA_MAX_CHANNELS) {
+                    return channels;
+                }
+                ::xcpc_log_alert("unsupported channel count (%s)", value);
             }
             return default_value;
         };

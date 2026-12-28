@@ -96,6 +96,7 @@ const char traits::secondary_markup[] = ""
     "    - F10               {not mapped}"                                                    EOL
     "    - F11               {not mapped}"                                                    EOL
     "    - F12               {not mapped}"                                                    EOL
+    "    - Pause             pause emulator"                                                  EOL
     "</tt>"                                                                                   NIL
     "</small>"                                                                                NIL
     ""                                                                                        EOL
