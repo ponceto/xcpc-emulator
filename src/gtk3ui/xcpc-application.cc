@@ -3225,7 +3225,7 @@ auto Application::on_about() -> void
 auto Application::start_timer() -> void
 {
     static constexpr guint interval     = 1511;
-    static constexpr guint drv_interval =  127;
+    static constexpr guint drv_interval =   19;
 
     if(_timer != 0) {
         _timer = (static_cast<void>(::g_source_remove(_timer)), 0);
