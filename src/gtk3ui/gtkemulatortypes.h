@@ -57,6 +57,7 @@ struct _GemKeyboard
     int      js_id;
     int      js_axis_x;
     int      js_axis_y;
+    int      js_keys;
     int      js_button0;
     int      js_button1;
 };

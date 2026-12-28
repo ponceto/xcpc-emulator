@@ -516,6 +516,7 @@ void gtk_emulator_ogl_set_joystick_emulation(GtkWidget* widget, gboolean enabled
         self->keyboard.js_enabled = enabled;
         self->keyboard.js_axis_x  = 0;
         self->keyboard.js_axis_y  = 0;
+        self->keyboard.js_keys    = 0;
         self->keyboard.js_button0 = 0;
         self->keyboard.js_button1 = 0;
     }
@@ -734,6 +735,7 @@ GemKeyboard* gem_keyboard_ogl_construct(GtkWidget* widget, GemKeyboard* keyboard
         keyboard->js_id      = id;
         keyboard->js_axis_x  = 0;
         keyboard->js_axis_y  = 0;
+        keyboard->js_keys    = 0;
         keyboard->js_button0 = 0;
         keyboard->js_button1 = 0;
     }
@@ -747,6 +749,7 @@ GemKeyboard* gem_keyboard_ogl_destruct(GtkWidget* widget, GemKeyboard* keyboard)
         keyboard->js_id      = -1;
         keyboard->js_axis_x  = 0;
         keyboard->js_axis_y  = 0;
+        keyboard->js_keys    = 0;
         keyboard->js_button0 = 0;
         keyboard->js_button1 = 0;
     }
@@ -764,6 +767,7 @@ gboolean gem_keyboard_ogl_preprocess(GtkWidget* widget, GemKeyboard* keyboard, X
                 keyboard->js_enabled = TRUE;
                 keyboard->js_axis_x  = 0;
                 keyboard->js_axis_y  = 0;
+                keyboard->js_keys    = 0;
                 keyboard->js_button0 = 0;
                 keyboard->js_button1 = 0;
             }
@@ -771,6 +775,7 @@ gboolean gem_keyboard_ogl_preprocess(GtkWidget* widget, GemKeyboard* keyboard, X
                 keyboard->js_enabled = FALSE;
                 keyboard->js_axis_x  = 0;
                 keyboard->js_axis_y  = 0;
+                keyboard->js_keys    = 0;
                 keyboard->js_button0 = 0;
                 keyboard->js_button1 = 0;
             }
@@ -789,30 +794,54 @@ gboolean gem_keyboard_ogl_preprocess(GtkWidget* widget, GemKeyboard* keyboard, X
             switch(keysym) {
                 case XK_Up:
                     {
+                        if(x11_event->type == KeyPress) {
+                            keyboard->js_keys |=  JS_KEY_UP;
+                        }
+                        else {
+                            keyboard->js_keys &= ~JS_KEY_UP;
+                        }
                         event_type   = JS_EVENT_AXIS;
                         event_number = 1;
-                        event_value  = (x11_event->type == KeyPress ? -32767 : 0);
+                        event_value  = ((keyboard->js_keys & JS_KEY_UP) != 0 ? -32767 : ((keyboard->js_keys & JS_KEY_DOWN) != 0 ? +32767 : 0));
                     }
                     break;
                 case XK_Down:
                     {
+                        if(x11_event->type == KeyPress) {
+                            keyboard->js_keys |=  JS_KEY_DOWN;
+                        }
+                        else {
+                            keyboard->js_keys &= ~JS_KEY_DOWN;
+                        }
                         event_type   = JS_EVENT_AXIS;
                         event_number = 1;
-                        event_value  = (x11_event->type == KeyPress ? +32767 : 0);
+                        event_value  = ((keyboard->js_keys & JS_KEY_DOWN) != 0 ? +32767 : ((keyboard->js_keys & JS_KEY_UP) != 0 ? -32767 : 0));
                     }
                     break;
                 case XK_Left:
                     {
+                        if(x11_event->type == KeyPress) {
+                            keyboard->js_keys |=  JS_KEY_LEFT;
+                        }
+                        else {
+                            keyboard->js_keys &= ~JS_KEY_LEFT;
+                        }
                         event_type   = JS_EVENT_AXIS;
                         event_number = 0;
-                        event_value  = (x11_event->type == KeyPress ? -32767 : 0);
+                        event_value  = ((keyboard->js_keys & JS_KEY_LEFT) != 0 ? -32767 : ((keyboard->js_keys & JS_KEY_RIGHT) != 0 ? +32767 : 0));
                     }
                     break;
                 case XK_Right:
                     {
+                        if(x11_event->type == KeyPress) {
+                            keyboard->js_keys |=  JS_KEY_RIGHT;
+                        }
+                        else {
+                            keyboard->js_keys &= ~JS_KEY_RIGHT;
+                        }
                         event_type   = JS_EVENT_AXIS;
                         event_number = 0;
-                        event_value  = (x11_event->type == KeyPress ? +32767 : 0);
+                        event_value  = ((keyboard->js_keys & JS_KEY_RIGHT) != 0 ? +32767 : ((keyboard->js_keys & JS_KEY_LEFT) != 0 ? -32767 : 0));
                     }
                     break;
                 case XK_Control_L:
