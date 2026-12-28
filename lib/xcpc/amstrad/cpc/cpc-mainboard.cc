@@ -1490,6 +1490,7 @@ auto Mainboard::configure(const Settings& settings) -> void
                 if(index < countof(expansions)) {
                     expansion = expansions[index];
                     if((index == 7) && !is_set(expansion)) {
+                        ++index;
                         continue;
                     }
                 }
