@@ -471,6 +471,11 @@ static void fdc_read(FDC_765 *self, int deleted)
 		if (err == FD_E_DATAERR) break;
 		++self->fdc_cmd_buf[4];		/* Next sector */
 	}
+	if (err == 0)
+	{
+		self->fdc_st0 |= 0x40;	/* [xcpc] TC is not wired on the CPC: */
+		self->fdc_st1 |= 0x80;	/* [xcpc] a read reaching EOT ends with IC=01 and EN */
+	}
 	fdc_results_7(self);
 	if (err && err != FD_E_DATAERR)
 	{
