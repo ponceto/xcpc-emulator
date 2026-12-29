@@ -461,6 +461,11 @@ static void gtk_emulator_x11_init(GtkEmulatorX11* self)
     }
 }
 
+static unsigned long gem_backend_x11_default_handler(void* instance, GemEvent* closure)
+{
+    return 0UL;
+}
+
 GtkWidget* gtk_emulator_x11_new(void)
 {
     return g_object_new(GTK_TYPE_EMULATOR_X11, NULL);
@@ -1184,11 +1189,6 @@ gboolean gem_joystick_x11_handler(gint fd, GIOCondition condition, GtkWidget* wi
         gem_joystick_x11_destruct(widget, joystick);
     }
     return FALSE;
-}
-
-unsigned long gem_backend_x11_default_handler(void* instance, GemEvent* closure)
-{
-    return 0UL;
 }
 
 GemBackend* gem_backend_x11_construct(GtkWidget* widget, GemBackend* backend)

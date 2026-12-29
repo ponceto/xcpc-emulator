@@ -179,7 +179,7 @@ static gboolean impl_gl_area_render(GtkGLArea* area, GdkGLContext* context)
         x11_event.xexpose.count      = 0;
     }
     /* dispatch event */ {
-        (void) gem_events_x11_dispatch(widget, &self->events, gem_events_x11_copy_or_fill(widget, &self->events, &x11_event));
+        (void) gem_events_ogl_dispatch(widget, &self->events, gem_events_ogl_copy_or_fill(widget, &self->events, &x11_event));
     }
     return TRUE;
 }
@@ -452,6 +452,11 @@ static void gtk_emulator_ogl_init(GtkEmulatorOGL* self)
     /* construct backend */ {
         (void) gem_backend_ogl_construct(widget, &self->backend);
     }
+}
+
+static unsigned long gem_backend_ogl_default_handler(void* instance, GemEvent* closure)
+{
+    return 0UL;
 }
 
 GtkWidget* gtk_emulator_ogl_new(void)
@@ -1035,7 +1040,7 @@ GemJoystick* gem_joystick_ogl_destruct(GtkWidget* widget, GemJoystick* joystick)
     return joystick;
 }
 
-GemJoystick* gem_joystick_ogl_lookup_fd(GtkWidget* widget, int fd)
+GemJoystick* gem_joystick_ogl_lookup_by_fd(GtkWidget* widget, int fd)
 {
     GtkEmulatorOGL* self = GTK_EMULATOR_OGL(widget);
 
@@ -1051,7 +1056,7 @@ GemJoystick* gem_joystick_ogl_lookup_fd(GtkWidget* widget, int fd)
 gboolean gem_joystick_ogl_handler(gint fd, GIOCondition condition, GtkWidget* widget)
 {
     GtkEmulatorOGL* self     = GTK_EMULATOR_OGL(widget);
-    GemJoystick*    joystick = gem_joystick_ogl_lookup_fd(widget, fd);
+    GemJoystick*    joystick = gem_joystick_ogl_lookup_by_fd(widget, fd);
 
     /* joystick was not found */ {
         if(joystick == NULL) {
@@ -1180,11 +1185,6 @@ gboolean gem_joystick_ogl_handler(gint fd, GIOCondition condition, GtkWidget* wi
         gem_joystick_ogl_destruct(widget, joystick);
     }
     return FALSE;
-}
-
-unsigned long gem_backend_ogl_default_handler(void* instance, GemEvent* closure)
-{
-    return 0UL;
 }
 
 GemBackend* gem_backend_ogl_construct(GtkWidget* widget, GemBackend* backend)
