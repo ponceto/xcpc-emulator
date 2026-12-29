@@ -11,6 +11,7 @@
 	* Joystick fire buttons mapping fixed.
 	* HiDPI displays support improved.
 	* CRT emulation improved (scanlines at any window size, more realistic default settings).
+	* CRT emulation phosphor mask and tube outline fixed (measured on a real CTM 644 monitor).
 	* Miniaudio updated to v0.11.26.
 
 2026-12-21	Olivier Poncet <olivier.poncet@xcpc-emulator.net>

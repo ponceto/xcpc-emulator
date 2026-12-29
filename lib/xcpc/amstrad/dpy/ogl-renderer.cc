@@ -147,6 +147,13 @@ vec2 crt_curvature(vec2 uv)
     return uv + cc * u_curvature * r2;
 }
 
+/* tube outline for CRT screen, rounder than the picture */
+vec2 crt_outline(vec2 uv)
+{
+    vec2 cc = uv - 0.5;
+    return uv + cc * cc.yx * cc.yx * vec2(0.5, 2.7) * u_curvature;
+}
+
 /* corner distortion for CRT screen */
 float crt_corner(vec2 uv)
 {
@@ -156,13 +163,25 @@ float crt_corner(vec2 uv)
     return s.x * s.y;
 }
 
+/* slot mask for CRT screen, pos and res are in texels and in pixels per texel */
+vec3 crt_slotmask(vec2 pos, float res)
+{
+    const float pi2 = 6.28318531;
+    const vec2  pitch = vec2(1.79, 1.68);
+    float triad = pos.x / max(pitch.x, 3.0 / res);
+    float slot = pos.y / pitch.y + 0.5 * mod(floor(triad), 2.0);
+    float slot_mix = u_dotmask * smoothstep(4.0, 7.0, res * pitch.y) * 0.4;
+    vec3 mask = 1.0 + u_dotmask * cos((triad - vec3(1.0, 3.0, 5.0) / 6.0) * pi2);
+    return mask * (1.0 + slot_mix * cos(slot * pi2));
+}
+
 void main()
 {
     /* apply CRT screen curvature */
     vec2 uv = crt_curvature(v_texcoord);
 
     /* apply CRT screen corners */
-    float corner = crt_corner(uv);
+    float corner = crt_corner(crt_outline(uv));
     if(corner < 0.001) {
         v_fragment = vec4(0.0, 0.0, 0.0, 1.0);
         return;
@@ -185,17 +204,15 @@ void main()
 
     /* apply CRT scanlines */
     float line_res = 2.0 / (fwidth(v_texcoord.y) * u_visible_size.y);
-    float line_ypos = mix(v_texcoord.y, uv.y, step(2.99, line_res));
+    float line_ypos = mix(v_texcoord.y, uv.y, step(2.49, line_res));
     float line_pos = 0.5 - 0.5 * cos((line_ypos * u_visible_size.y - 0.5) * 3.14159265);
     float line_mix = 1.0 - u_dotline;
     color.rgb *= mix(1.0, line_mix, line_pos);
 
     /* apply CRT phosphor mask */
-    float mask_pos = mod(floor(gl_FragCoord.x), 3.0);
-    float mask_mix = 1.0 - u_dotmask;
-    if(mask_pos < 0.5)      color.rgb *= vec3(1.0, mask_mix, mask_mix);
-    else if(mask_pos < 1.5) color.rgb *= vec3(mask_mix, 1.0, mask_mix);
-    else                    color.rgb *= vec3(mask_mix, mask_mix, 1.0);
+    float mask_res = 1.0 / (fwidth(v_texcoord.x) * u_visible_size.x);
+    vec3 mask = crt_slotmask(uv * u_visible_size, mask_res);
+    color.rgb = pow(pow(color.rgb, vec3(2.2)) * mask, vec3(1.0 / 2.2));
 
     /* apply CRT vignetting */
     vec2 vig = uv * (1.0 - uv);
