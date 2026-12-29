@@ -86,6 +86,20 @@ static void unschedule(GtkWidget* widget)
     }
 }
 
+static void impl_object_notify(GObject* object, GParamSpec* pspec)
+{
+    /* reallocate to update the display size */ {
+        if(strcmp(pspec->name, "scale-factor") == 0) {
+            gtk_widget_queue_resize(GTK_WIDGET(object));
+        }
+    }
+    /* call superclass method */ {
+        if(G_OBJECT_CLASS(gtk_emulator_x11_parent_class)->notify != NULL) {
+            G_OBJECT_CLASS(gtk_emulator_x11_parent_class)->notify(object, pspec);
+        }
+    }
+}
+
 static void impl_widget_destroy(GtkWidget* widget)
 {
     GtkEmulatorX11* self  = GTK_EMULATOR_X11(widget);
@@ -197,8 +211,8 @@ static gboolean impl_widget_draw(GtkWidget* widget, cairo_t* cr)
         x11_event.xexpose.window     = self->video.window;
         x11_event.xexpose.x          = 0;
         x11_event.xexpose.y          = 0;
-        x11_event.xexpose.width      = gtk_widget_get_allocated_width(widget);
-        x11_event.xexpose.height     = gtk_widget_get_allocated_height(widget);
+        x11_event.xexpose.width      = gtk_widget_get_allocated_width(widget) * gtk_widget_get_scale_factor(widget);
+        x11_event.xexpose.height     = gtk_widget_get_allocated_height(widget) * gtk_widget_get_scale_factor(widget);
         x11_event.xexpose.count      = 0;
     }
     /* dispatch event */ {
@@ -233,7 +247,8 @@ static void impl_widget_get_preferred_height(GtkWidget* widget, gint* minimum_he
 
 static void impl_widget_size_allocate(GtkWidget* widget, GtkAllocation* allocation)
 {
-    GtkEmulatorX11* self = GTK_EMULATOR_X11(widget);
+    GtkEmulatorX11* self  = GTK_EMULATOR_X11(widget);
+    const int       scale = gtk_widget_get_scale_factor(widget);
     XEvent          x11_event;
 
     /* call superclass method */ {
@@ -250,10 +265,10 @@ static void impl_widget_size_allocate(GtkWidget* widget, GtkAllocation* allocati
         x11_event.xconfigure.display           = self->video.display;
         x11_event.xconfigure.event             = self->video.window;
         x11_event.xconfigure.window            = self->video.window;
-        x11_event.xconfigure.x                 = allocation->x;
-        x11_event.xconfigure.y                 = allocation->y;
-        x11_event.xconfigure.width             = allocation->width;
-        x11_event.xconfigure.height            = allocation->height;
+        x11_event.xconfigure.x                 = allocation->x * scale;
+        x11_event.xconfigure.y                 = allocation->y * scale;
+        x11_event.xconfigure.width             = allocation->width * scale;
+        x11_event.xconfigure.height            = allocation->height * scale;
         x11_event.xconfigure.border_width      = 0;
         x11_event.xconfigure.above             = None;
         x11_event.xconfigure.override_redirect = False;
@@ -319,6 +334,11 @@ static gboolean impl_widget_key_press_event(GtkWidget* widget, GdkEventKey* even
             return TRUE;
         }
     }
+    /* update keyboard */ {
+        if(x11_event.xkey.keycode < countof(self->keyboard.keys)) {
+            self->keyboard.keys[x11_event.xkey.keycode] = (x11_event.xkey.state | AnyModifier);
+        }
+    }
     /* throttle input event */ {
         (void) gem_events_x11_throttle(widget, &self->events, gem_events_x11_copy_or_fill(widget, &self->events, &x11_event));
     }
@@ -367,10 +387,27 @@ static gboolean impl_widget_key_release_event(GtkWidget* widget, GdkEventKey* ev
             return TRUE;
         }
     }
+    /* update keyboard */ {
+        if(x11_event.xkey.keycode < countof(self->keyboard.keys)) {
+            self->keyboard.keys[x11_event.xkey.keycode] = 0;
+        }
+    }
     /* throttle input event */ {
         (void) gem_events_x11_throttle(widget, &self->events, gem_events_x11_copy_or_fill(widget, &self->events, &x11_event));
     }
     return TRUE;
+}
+
+static gboolean impl_widget_focus_out_event(GtkWidget* widget, GdkEventFocus* event)
+{
+    GtkEmulatorX11* self = GTK_EMULATOR_X11(widget);
+
+    /* release keyboard */ {
+        (void) gem_keyboard_x11_release(widget, &self->keyboard);
+    }
+    /* call superclass method */ {
+        return GTK_WIDGET_CLASS(gtk_emulator_x11_parent_class)->focus_out_event(widget, event);
+    }
 }
 
 static gboolean impl_widget_button_press_event(GtkWidget* widget, GdkEventButton* event)
@@ -392,6 +429,10 @@ static void impl_emulator_x11_hotkey(GtkEmulatorX11* emulator, KeySym keysym)
 
 static void gtk_emulator_x11_class_init(GtkEmulatorX11Class* emulator_class)
 {
+    /* initialize object_class */ {
+        GObjectClass* object_class = G_OBJECT_CLASS(emulator_class);
+        object_class->notify = &impl_object_notify;
+    }
     /* initialize widget_class */ {
         GtkWidgetClass* widget_class = GTK_WIDGET_CLASS(emulator_class);
         widget_class->destroy              = &impl_widget_destroy;
@@ -403,6 +444,7 @@ static void gtk_emulator_x11_class_init(GtkEmulatorX11Class* emulator_class)
         widget_class->size_allocate        = &impl_widget_size_allocate;
         widget_class->key_press_event      = &impl_widget_key_press_event;
         widget_class->key_release_event    = &impl_widget_key_release_event;
+        widget_class->focus_out_event      = &impl_widget_focus_out_event;
         widget_class->button_press_event   = &impl_widget_button_press_event;
         widget_class->button_release_event = &impl_widget_button_release_event;
     }
@@ -466,6 +508,52 @@ static unsigned long gem_backend_x11_default_handler(void* instance, GemEvent* c
     return 0UL;
 }
 
+static void reset_joystick(GtkWidget* widget, int js_id)
+{
+    GtkEmulatorX11* self = GTK_EMULATOR_X11(widget);
+    XEvent          x11_event;
+
+    /* dispatch motion event */ {
+        x11_event.xmotion.type        = MotionNotify;
+        x11_event.xmotion.serial      = 0UL;
+        x11_event.xmotion.send_event  = True;
+        x11_event.xmotion.display     = self->video.display;
+        x11_event.xmotion.window      = self->video.window;
+        x11_event.xmotion.root        = None;
+        x11_event.xmotion.subwindow   = None;
+        x11_event.xmotion.time        = 0UL;
+        x11_event.xmotion.x           = 0;
+        x11_event.xmotion.y           = 0;
+        x11_event.xmotion.x_root      = 0;
+        x11_event.xmotion.y_root      = 0;
+        x11_event.xmotion.state       = AnyModifier << (js_id + 1);
+        x11_event.xmotion.is_hint     = 0;
+        x11_event.xmotion.same_screen = True;
+        (void) gem_events_x11_dispatch(widget, &self->events, gem_events_x11_copy_or_fill(widget, &self->events, &x11_event));
+    }
+    /* dispatch button events */ {
+        unsigned int button = 0;
+        for(button = 0; button < 2; ++button) {
+            x11_event.xbutton.type        = ButtonRelease;
+            x11_event.xbutton.serial      = 0UL;
+            x11_event.xbutton.send_event  = True;
+            x11_event.xbutton.display     = self->video.display;
+            x11_event.xbutton.window      = self->video.window;
+            x11_event.xbutton.root        = None;
+            x11_event.xbutton.subwindow   = None;
+            x11_event.xbutton.time        = 0UL;
+            x11_event.xbutton.x           = 0;
+            x11_event.xbutton.y           = 0;
+            x11_event.xbutton.x_root      = 0;
+            x11_event.xbutton.y_root      = 0;
+            x11_event.xbutton.state       = AnyModifier << (js_id + 1);
+            x11_event.xbutton.button      = button;
+            x11_event.xbutton.same_screen = True;
+            (void) gem_events_x11_dispatch(widget, &self->events, gem_events_x11_copy_or_fill(widget, &self->events, &x11_event));
+        }
+    }
+}
+
 GtkWidget* gtk_emulator_x11_new(void)
 {
     return g_object_new(GTK_TYPE_EMULATOR_X11, NULL);
@@ -505,6 +593,7 @@ void gtk_emulator_x11_set_joystick(GtkWidget* widget, int id, const char* device
             break;
     }
     if(joystick != NULL) {
+        (void) gem_joystick_x11_release(widget, joystick);
         (void) gem_joystick_x11_destruct(widget, joystick);
         (void) gem_joystick_x11_construct(widget, joystick, device, id);
     }
@@ -521,6 +610,9 @@ void gtk_emulator_x11_set_joystick_emulation(GtkWidget* widget, gboolean enabled
 {
     GtkEmulatorX11* self = GTK_EMULATOR_X11(widget);
 
+    /* release keyboard */ {
+        (void) gem_keyboard_x11_release(widget, &self->keyboard);
+    }
     /* set joystick emulation */ {
         self->keyboard.js_enabled = enabled;
         self->keyboard.js_axis_x  = 0;
@@ -740,6 +832,7 @@ XEvent* gem_events_x11_copy_or_fill(GtkWidget* widget, GemEvents* events, XEvent
 GemKeyboard* gem_keyboard_x11_construct(GtkWidget* widget, GemKeyboard* keyboard, int id)
 {
     /* initialize */ {
+        (void) memset(keyboard->keys, 0, sizeof(keyboard->keys));
         keyboard->js_enabled = FALSE;
         keyboard->js_id      = id;
         keyboard->js_axis_x  = 0;
@@ -754,6 +847,7 @@ GemKeyboard* gem_keyboard_x11_construct(GtkWidget* widget, GemKeyboard* keyboard
 GemKeyboard* gem_keyboard_x11_destruct(GtkWidget* widget, GemKeyboard* keyboard)
 {
     /* finalize */ {
+        (void) memset(keyboard->keys, 0, sizeof(keyboard->keys));
         keyboard->js_enabled = FALSE;
         keyboard->js_id      = -1;
         keyboard->js_axis_x  = 0;
@@ -765,6 +859,55 @@ GemKeyboard* gem_keyboard_x11_destruct(GtkWidget* widget, GemKeyboard* keyboard)
     return keyboard;
 }
 
+GemKeyboard* gem_keyboard_x11_release(GtkWidget* widget, GemKeyboard* keyboard)
+{
+    GtkEmulatorX11* self = GTK_EMULATOR_X11(widget);
+
+    /* release emulated joystick */ {
+        if((keyboard->js_axis_x  != 0)
+        || (keyboard->js_axis_y  != 0)
+        || (keyboard->js_button0 != 0)
+        || (keyboard->js_button1 != 0)) {
+            reset_joystick(widget, keyboard->js_id);
+        }
+        keyboard->js_axis_x  = 0;
+        keyboard->js_axis_y  = 0;
+        keyboard->js_keys    = 0;
+        keyboard->js_button0 = 0;
+        keyboard->js_button1 = 0;
+    }
+    /* release pressed keys */ {
+        unsigned int keycode = 0;
+        for(keycode = 0; keycode < countof(keyboard->keys); ++keycode) {
+            if(keyboard->keys[keycode] != 0) {
+                XEvent x11_event;
+                /* forge keyrelease event */ {
+                    x11_event.xkey.type        = KeyRelease;
+                    x11_event.xkey.serial      = 0UL;
+                    x11_event.xkey.send_event  = True;
+                    x11_event.xkey.display     = self->video.display;
+                    x11_event.xkey.window      = self->video.window;
+                    x11_event.xkey.root        = None;
+                    x11_event.xkey.subwindow   = None;
+                    x11_event.xkey.time        = 0UL;
+                    x11_event.xkey.x           = 0;
+                    x11_event.xkey.y           = 0;
+                    x11_event.xkey.x_root      = 0;
+                    x11_event.xkey.y_root      = 0;
+                    x11_event.xkey.state       = (keyboard->keys[keycode] & ~AnyModifier);
+                    x11_event.xkey.keycode     = keycode;
+                    x11_event.xkey.same_screen = True;
+                }
+                /* throttle input event */ {
+                    (void) gem_events_x11_throttle(widget, &self->events, gem_events_x11_copy_or_fill(widget, &self->events, &x11_event));
+                }
+                keyboard->keys[keycode] = 0;
+            }
+        }
+    }
+    return keyboard;
+}
+
 gboolean gem_keyboard_x11_preprocess(GtkWidget* widget, GemKeyboard* keyboard, XEvent* x11_event)
 {
     GtkEmulatorX11* self   = GTK_EMULATOR_X11(widget);
@@ -772,6 +915,7 @@ gboolean gem_keyboard_x11_preprocess(GtkWidget* widget, GemKeyboard* keyboard, X
 
     if(x11_event->type == KeyPress) {
         if((keysym == XK_Home) || (keysym == XK_End)) {
+            (void) gem_keyboard_x11_release(widget, keyboard);
             if(keyboard->js_enabled == FALSE) {
                 keyboard->js_enabled = TRUE;
                 keyboard->js_axis_x  = 0;
@@ -1044,6 +1188,23 @@ GemJoystick* gem_joystick_x11_destruct(GtkWidget* widget, GemJoystick* joystick)
     return joystick;
 }
 
+GemJoystick* gem_joystick_x11_release(GtkWidget* widget, GemJoystick* joystick)
+{
+    /* release joystick */ {
+        if((joystick->js_axis_x  != 0)
+        || (joystick->js_axis_y  != 0)
+        || (joystick->js_button0 != 0)
+        || (joystick->js_button1 != 0)) {
+            reset_joystick(widget, joystick->js_id);
+        }
+        joystick->js_axis_x  = 0;
+        joystick->js_axis_y  = 0;
+        joystick->js_button0 = 0;
+        joystick->js_button1 = 0;
+    }
+    return joystick;
+}
+
 GemJoystick* gem_joystick_x11_lookup_by_fd(GtkWidget* widget, int fd)
 {
     GtkEmulatorX11* self = GTK_EMULATOR_X11(widget);
@@ -1081,6 +1242,8 @@ gboolean gem_joystick_x11_handler(gint fd, GIOCondition condition, GtkWidget* wi
                                 , (joystick->identifier != NULL ? joystick->identifier : "unknown joystick") );
                 g_warning("%s", buffer);
                 joystick->input_id = 0;
+                (void) gem_joystick_x11_release(widget, joystick);
+                (void) gem_joystick_x11_destruct(widget, joystick);
                 return FALSE;
             }
         }
@@ -1088,7 +1251,8 @@ gboolean gem_joystick_x11_handler(gint fd, GIOCondition condition, GtkWidget* wi
             switch(js_event.type) {
                 case JS_EVENT_BUTTON:
                     {
-                        XEvent x11_event;
+                        unsigned int button = 0;
+                        XEvent       x11_event;
                         /* update joystick */ {
                             switch(joystick->js_btnmap[js_event.number]) {
                                 case BTN_A:
@@ -1096,12 +1260,14 @@ gboolean gem_joystick_x11_handler(gint fd, GIOCondition condition, GtkWidget* wi
                                 case BTN_TL:
                                 case BTN_THUMBL:
                                     joystick->js_button0 = js_event.value;
+                                    button = 0;
                                     break;
                                 case BTN_B:
                                 case BTN_Y:
                                 case BTN_TR:
                                 case BTN_THUMBR:
                                     joystick->js_button1 = js_event.value;
+                                    button = 1;
                                     break;
                                 default:
                                     return TRUE;
@@ -1122,7 +1288,7 @@ gboolean gem_joystick_x11_handler(gint fd, GIOCondition condition, GtkWidget* wi
                             x11_event.xbutton.x_root      = 0;
                             x11_event.xbutton.y_root      = 0;
                             x11_event.xmotion.state       = AnyModifier << (joystick->js_id + 1);
-                            x11_event.xbutton.button      = js_event.number;
+                            x11_event.xbutton.button      = button;
                             x11_event.xbutton.same_screen = True;
                         }
                         /* dispatch event */ {

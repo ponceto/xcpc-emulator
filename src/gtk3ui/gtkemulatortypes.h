@@ -53,6 +53,7 @@ struct _GemEvents
 
 struct _GemKeyboard
 {
+    uint16_t keys[256];
     gboolean js_enabled;
     int      js_id;
     int      js_axis_x;
@@ -94,10 +95,12 @@ extern XEvent*      gem_events_x11_copy_or_fill   (GtkWidget* widget, GemEvents*
 
 extern GemKeyboard* gem_keyboard_x11_construct    (GtkWidget* widget, GemKeyboard* keyboard, int id);
 extern GemKeyboard* gem_keyboard_x11_destruct     (GtkWidget* widget, GemKeyboard* keyboard);
+extern GemKeyboard* gem_keyboard_x11_release      (GtkWidget* widget, GemKeyboard* keyboard);
 extern gboolean     gem_keyboard_x11_preprocess   (GtkWidget* widget, GemKeyboard* keyboard, XEvent* event);
 
 extern GemJoystick* gem_joystick_x11_construct    (GtkWidget* widget, GemJoystick* joystick, const char* device, int id);
 extern GemJoystick* gem_joystick_x11_destruct     (GtkWidget* widget, GemJoystick* joystick);
+extern GemJoystick* gem_joystick_x11_release      (GtkWidget* widget, GemJoystick* joystick);
 extern GemJoystick* gem_joystick_x11_lookup_by_fd (GtkWidget* widget, int fd);
 extern gboolean     gem_joystick_x11_handler      (gint fd, GIOCondition condition, GtkWidget* widget);
 
@@ -121,10 +124,12 @@ extern XEvent*      gem_events_ogl_copy_or_fill   (GtkWidget* widget, GemEvents*
 
 extern GemKeyboard* gem_keyboard_ogl_construct    (GtkWidget* widget, GemKeyboard* keyboard, int id);
 extern GemKeyboard* gem_keyboard_ogl_destruct     (GtkWidget* widget, GemKeyboard* keyboard);
+extern GemKeyboard* gem_keyboard_ogl_release      (GtkWidget* widget, GemKeyboard* keyboard);
 extern gboolean     gem_keyboard_ogl_preprocess   (GtkWidget* widget, GemKeyboard* keyboard, XEvent* event);
 
 extern GemJoystick* gem_joystick_ogl_construct    (GtkWidget* widget, GemJoystick* joystick, const char* device, int id);
 extern GemJoystick* gem_joystick_ogl_destruct     (GtkWidget* widget, GemJoystick* joystick);
+extern GemJoystick* gem_joystick_ogl_release      (GtkWidget* widget, GemJoystick* joystick);
 extern GemJoystick* gem_joystick_ogl_lookup_by_fd (GtkWidget* widget, int fd);
 extern gboolean     gem_joystick_ogl_handler      (gint fd, GIOCondition condition, GtkWidget* widget);
 
