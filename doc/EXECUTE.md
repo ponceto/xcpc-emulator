@@ -158,6 +158,7 @@ Xcpc also reads these variables, which are not specific to it:
   - `XDG_CONFIG_HOME`: the directory of the settings file `{directory}/xcpc/xcpc.conf` (defaults to `~/.config`)
   - `APPDIR`: the AppImage mount point; when set, it is prepended to the default paths of the `XCPC_*DIR` variables
   - `GDK_BACKEND`: forced to `x11` by Xcpc at startup (so a Wayland session runs it through XWayland)
+  - `GDK_GL`: set to `software-draw-surface` by Xcpc at startup when it is not already set, to avoid a flickering of the menus and of the status bar with the OpenGL renderer
 
 ### HOTKEYS
 

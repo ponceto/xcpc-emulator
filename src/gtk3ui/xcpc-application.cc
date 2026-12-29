@@ -2518,7 +2518,8 @@ namespace xcpc {
 Environ::Environ()
     : base::Environ()
 {
-    setenv("GDK_BACKEND", "x11");
+    set("GDK_BACKEND", "x11");
+    set("GDK_GL", get("GDK_GL", "software-draw-surface"));
 }
 
 }

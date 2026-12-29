@@ -82,7 +82,17 @@ auto PosixTraits::file_writable(const std::string& filename) -> bool
 
 namespace base {
 
-auto Environ::setenv(const std::string& variable, const std::string& value) -> void
+auto Environ::get(const std::string& variable, const std::string& default_value) -> std::string
+{
+    const char* const value = ::getenv(variable.c_str());
+
+    if(value != nullptr) {
+        return value;
+    }
+    return default_value;
+}
+
+auto Environ::set(const std::string& variable, const std::string& value) -> void
 {
     const int rc = ::setenv(variable.c_str(), value.c_str(), 1);
 

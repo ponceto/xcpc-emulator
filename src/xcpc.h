@@ -160,7 +160,9 @@ public: // public interface
 
     virtual ~Environ() = default;
 
-    static auto setenv(const std::string& variable, const std::string& value) -> void;
+    static auto get(const std::string& variable, const std::string& default_value) -> std::string;
+
+    static auto set(const std::string& variable, const std::string& value) -> void;
 };
 
 }
