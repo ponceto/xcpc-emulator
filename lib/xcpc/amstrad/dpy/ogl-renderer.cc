@@ -184,7 +184,9 @@ void main()
                ;
 
     /* apply CRT scanlines */
-    float line_pos = mod(floor(gl_FragCoord.y), 2.0);
+    float line_res = 2.0 / (fwidth(v_texcoord.y) * u_visible_size.y);
+    float line_ypos = mix(v_texcoord.y, uv.y, step(2.99, line_res));
+    float line_pos = 0.5 - 0.5 * cos((line_ypos * u_visible_size.y - 0.5) * 3.14159265);
     float line_mix = 1.0 - u_dotline;
     color.rgb *= mix(1.0, line_mix, line_pos);
 
