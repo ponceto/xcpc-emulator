@@ -1,14 +1,16 @@
-2026-12-29	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
+2026-12-30	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
 	* Display rendering rewritten, accurate to the microsecond (mid-line ink, border and CRTC changes).
 	* Z80 undocumented behaviour fixed.
 	* Gate Array wait states improved.
 	* PSG emulation fixed for digitized voices.
+	* PPI and PSG data bus emulation fixed (jerky moves in Prehistorik).
 	* FDC emulation fixed (end of cylinder status).
 	* Joystick emulation, pause hotkey, audio channel count and expansion ROM loading fixed.
 	* User interface flickering fixed with the OpenGL renderer.
 	* Stuck keys and joystick directions fixed (focus lost, joystick unplugged).
 	* Joystick fire buttons mapping fixed.
+	* Joystick emulation indicator and frames added to the status bar.
 	* HiDPI displays support improved.
 	* CRT emulation improved (scanlines at any window size, more realistic default settings).
 	* CRT emulation phosphor mask and tube outline fixed (measured on a real CTM 644 monitor).
