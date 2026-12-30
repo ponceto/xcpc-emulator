@@ -2853,6 +2853,7 @@ auto Application::set_renderer_type(const std::string& renderer_type) -> void
             work_wnd().destroy();
             _machine->set_renderer_type(renderer_type);
             work_wnd().build();
+            work_wnd().set_joystick_emulation(_globals.input.joystick_emulation);
         }
     }
     catch(const std::exception& e) {
