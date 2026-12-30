@@ -282,6 +282,9 @@ auto Instance::clock() -> void
                 _state.core.mar = (((_state.regs.named.start_address_high << 8) | (_state.regs.named.start_address_low << 0)) & 0x3fff);
             }
         }
+        else {
+            _state.core.vcc &= 0x7f;
+        }
         if((_state.core.vcc == vertical_sync_position) && (_state.core.vsync_signal == 0)) {
             _state.core.vsc = 0;
             _state.core.vsync_signal  = 1;
