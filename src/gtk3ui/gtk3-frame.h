@@ -49,6 +49,8 @@ public: // public interface
     }
 
     auto create_frame(const std::string& string) -> void;
+
+    auto set_shadow_type(GtkShadowType type) -> void;
 };
 
 }

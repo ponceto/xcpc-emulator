@@ -409,6 +409,8 @@ public: // public signals
 
     virtual auto on_joystick_emulation_disable() -> void = 0;
 
+    virtual auto on_joystick_emulation_toggle() -> void = 0;
+
     virtual auto on_help() -> void = 0;
 
     virtual auto on_about() -> void = 0;

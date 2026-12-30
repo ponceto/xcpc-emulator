@@ -180,7 +180,7 @@ Some Hotkeys/shortcuts are available:
 
 If you don't have a joystick or if joystick support is not available at compilation time, a joystick emulator is provided:
 
-  - `Home` or `End` for toggling the joystick emulation for the session, or `Input > Joystick emulation > Enable` (or `Disable`), which is remembered in `xcpc.conf` for the next sessions.
+  - `Home` or `End` for toggling the joystick emulation for the session, or `Input > Joystick emulation > Enable` (or `Disable`), which is remembered in `xcpc.conf` for the next sessions. The `JOYEMU` indicator of the status bar is lit on a green background while it is enabled, and dimmed otherwise.
   - `Cursor Up` for moving the joystick up.
   - `Cursor Down` for moving the joystick down.
   - `Cursor Left` for moving the joystick left.
