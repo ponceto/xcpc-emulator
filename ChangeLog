@@ -6,6 +6,7 @@
 	* PSG emulation fixed for digitized voices.
 	* PPI and PSG data bus emulation fixed (jerky moves in Prehistorik).
 	* Audio latency reduced (sound delayed after a stall of the emulation).
+	* CRTC vertical counter fixed (rolling title screen in Xyphoes Fantasy).
 	* FDC emulation fixed (end of cylinder status).
 	* Joystick emulation, pause hotkey, audio channel count and expansion ROM loading fixed.
 	* User interface flickering fixed with the OpenGL renderer.
