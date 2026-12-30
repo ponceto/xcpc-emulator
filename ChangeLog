@@ -5,12 +5,14 @@
 	* Gate Array wait states improved.
 	* PSG emulation fixed for digitized voices.
 	* PPI and PSG data bus emulation fixed (jerky moves in Prehistorik).
+	* Audio latency reduced (sound delayed after a stall of the emulation).
 	* FDC emulation fixed (end of cylinder status).
 	* Joystick emulation, pause hotkey, audio channel count and expansion ROM loading fixed.
 	* User interface flickering fixed with the OpenGL renderer.
 	* Stuck keys and joystick directions fixed (focus lost, joystick unplugged).
 	* Joystick fire buttons mapping fixed.
 	* Joystick emulation indicator and frames added to the status bar.
+	* Joystick emulation toggled with Home/End saved, and kept when the renderer is changed.
 	* HiDPI displays support improved.
 	* CRT emulation improved (scanlines at any window size, more realistic default settings).
 	* CRT emulation phosphor mask and tube outline fixed (measured on a real CTM 644 monitor).
