@@ -3065,7 +3065,7 @@ auto Mainboard::ppi_port_a_rd(ppi::Instance& instance, uint8_t data) -> uint8_t
 {
     auto psg_get_value = [&]() -> uint8_t
     {
-        return _psg->get_value(data);
+        return _psg->get_value(0xff);
     };
 
     auto psg_set_value = [&]() -> uint8_t
@@ -3104,6 +3104,9 @@ auto Mainboard::ppi_port_a_rd(ppi::Instance& instance, uint8_t data) -> uint8_t
 
     auto process = [&]() -> uint8_t
     {
+        /* update state */ {
+            _state.psg_data = 0xff;
+        }
         /* update psg */ {
             data = psg_update();
         }
