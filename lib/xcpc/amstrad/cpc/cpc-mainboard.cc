@@ -159,6 +159,8 @@ struct Traits
         audio.acc1 = 0.0f;
         audio.acc2 = 0.0f;
         audio.acc_count = 0;
+        audio.lat_level = cpc::Mainboard::SND_BUFSIZE;
+        audio.lat_count = 0;
     }
 
     static auto construct(Video& video) -> void
@@ -288,6 +290,8 @@ struct Traits
         audio.acc1 = 0.0f;
         audio.acc2 = 0.0f;
         audio.acc_count = 0;
+        audio.lat_level = cpc::Mainboard::SND_BUFSIZE;
+        audio.lat_count = 0;
     }
 
     static auto reset(Video& video) -> void
@@ -2683,6 +2687,24 @@ auto Mainboard::process(const void* input, void* output, const uint32_t count) -
         }
     };
 
+    auto limit_latency = [&]() -> void
+    {
+        const uint32_t available = ((_audio.wr_index + SND_BUFSIZE - _audio.rd_index) % SND_BUFSIZE);
+        const uint32_t margin    = ((_device->sampleRate * SND_LATENCY) / 1000);
+
+        if(_audio.lat_level > available) {
+            _audio.lat_level = available;
+        }
+        /* drop the samples that were never needed during the last second */
+        if((_audio.lat_count += count) >= _device->sampleRate) {
+            if(_audio.lat_level > margin) {
+                _audio.rd_index = ((_audio.rd_index + (_audio.lat_level - margin)) % SND_BUFSIZE);
+            }
+            _audio.lat_level = SND_BUFSIZE;
+            _audio.lat_count = 0;
+        }
+    };
+
     auto render = [&]() -> void
     {
         switch(_device->playback.channels) {
@@ -2698,6 +2720,7 @@ auto Mainboard::process(const void* input, void* output, const uint32_t count) -
             default:
                 break;
         }
+        limit_latency();
     };
 
     return render();

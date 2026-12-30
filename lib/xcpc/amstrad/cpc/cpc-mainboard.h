@@ -174,6 +174,7 @@ public: // public types
     static constexpr uint32_t FLAG_RESET  = 0x01;
     static constexpr uint32_t FLAG_PAUSE  = 0x02;
     static constexpr uint32_t SND_BUFSIZE = 16384;
+    static constexpr uint32_t SND_LATENCY = 40; /* in ms */
 
     struct Setup
     {
@@ -259,6 +260,8 @@ public: // public types
         float    acc1;
         float    acc2;
         uint32_t acc_count;
+        uint32_t lat_level;
+        uint32_t lat_count;
     };
 
     struct Video
