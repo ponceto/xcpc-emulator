@@ -3269,6 +3269,7 @@ auto Application::on_joystick_emulation_disable() -> void
 auto Application::on_joystick_emulation_toggle() -> void
 {
     update_input();
+    _globals.input.joystick_emulation = work_wnd().get_joystick_emulation();
 }
 
 auto Application::on_joystick0_connect() -> void

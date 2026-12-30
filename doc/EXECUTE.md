@@ -58,7 +58,7 @@ Note: `--keyboard=french` maps your keys to the AZERTY keyboard of a French CPC,
 
 Note: rom slot 7 holds the AMSDOS rom (`amsdos.rom`), so `--rom007` replaces it and the disk commands of AMSDOS are then not available.
 
-Without options, Xcpc emulates an Amstrad `cpc6128` with a `color` monitor at `50Hz` and an `english` keyboard, runs at normal speed (`--speedup` accepts an integer from 1 to 100, other values are clamped) and uses the XShm extension. `--renderer` and `--crt-emulation` default to the choice made in the menus during the previous session, stored in `xcpc.conf` (OpenGL with CRT emulation on the first run); a command-line option always takes priority over this file. `xcpc.conf` (in `$XDG_CONFIG_HOME/xcpc/`) also keeps the volume, the settings of `Video > Settings...` and the joystick emulation chosen in the `Input` menu; it is rewritten at the end of each session.
+Without options, Xcpc emulates an Amstrad `cpc6128` with a `color` monitor at `50Hz` and an `english` keyboard, runs at normal speed (`--speedup` accepts an integer from 1 to 100, other values are clamped) and uses the XShm extension. `--renderer` and `--crt-emulation` default to the choice made in the menus during the previous session, stored in `xcpc.conf` (OpenGL with CRT emulation on the first run); a command-line option always takes priority over this file. `xcpc.conf` (in `$XDG_CONFIG_HOME/xcpc/`) also keeps the volume, the settings of `Video > Settings...` and the joystick emulation chosen in the `Input` menu or with `Home` and `End`; it is rewritten at the end of each session.
 
 Note: the OpenGL renderer needs OpenGL 3.3. When it is not available, Xcpc uses the XImage renderer whatever `--renderer` or `xcpc.conf` says, and the `OpenGL` entry of the `Video > Renderer` menu is greyed out. The CRT emulation is done by the OpenGL renderer only: with XImage, `--crt-emulation` has no effect.
 
@@ -180,7 +180,7 @@ Some Hotkeys/shortcuts are available:
 
 If you don't have a joystick or if joystick support is not available at compilation time, a joystick emulator is provided:
 
-  - `Home` or `End` for toggling the joystick emulation for the session, or `Input > Joystick emulation > Enable` (or `Disable`), which is remembered in `xcpc.conf` for the next sessions. The `JOYEMU` indicator of the status bar is lit on a green background while it is enabled, and dimmed otherwise.
+  - `Home` or `End` for toggling the joystick emulation, or `Input > Joystick emulation > Enable` (or `Disable`). The choice is remembered in `xcpc.conf` for the next sessions. The `JOYEMU` indicator of the status bar is lit on a green background while it is enabled, and dimmed otherwise.
   - `Cursor Up` for moving the joystick up.
   - `Cursor Down` for moving the joystick down.
   - `Cursor Left` for moving the joystick left.
