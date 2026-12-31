@@ -1,3 +1,34 @@
+xcpc (0.55.0-1) unstable; urgency=medium
+
+  * Display rendering rewritten, accurate to the microsecond (mid-line ink, border and CRTC changes).
+  * Z80 undocumented behaviour fixed.
+  * Gate Array wait states improved.
+  * Z80 instructions timing fixed (PUSH, RST, RET cc, DJNZ, block I/O; drifting picture in Pinball Dreams).
+  * Port writes timing fixed (scrambled tables in Pinball Dreams).
+  * RAM configuration decoding fixed on the CPC 6128 (unused bits ignored as on the real hardware).
+  * PSG emulation fixed for digitized voices.
+  * PPI and PSG data bus emulation fixed (jerky moves in Prehistorik).
+  * Audio latency reduced (sound delayed after a stall of the emulation).
+  * CRTC vertical counter fixed (rolling title screen in Xyphoes Fantasy).
+  * CRTC vertical display enable fixed (garbage in Pinball Dreams, missing menu line in Xyphoes Fantasy).
+  * CRTC scanline counter and end of line fixed (scrambled tables in Pinball Dreams).
+  * Monitor horizontal synchronization fixed (shaking pictures in Pinball Dreams).
+  * FDC emulation fixed (end of cylinder status).
+  * FDC status fixed when a sector is not found (endless loop in the Discology 5 editor).
+  * FDC read ID delay and unformatted tracks fixed (reboot in the Discology 5 editor).
+  * Joystick emulation, pause hotkey, audio channel count and expansion ROM loading fixed.
+  * User interface flickering fixed with the OpenGL renderer.
+  * Stuck keys and joystick directions fixed (focus lost, joystick unplugged).
+  * Joystick fire buttons mapping fixed.
+  * Joystick emulation indicator and frames added to the status bar.
+  * Joystick emulation toggled with Home/End saved, and kept when the renderer is changed.
+  * HiDPI displays support improved.
+  * CRT emulation improved (scanlines at any window size, more realistic default settings).
+  * CRT emulation phosphor mask and tube outline fixed (measured on a real CTM 644 monitor).
+  * Miniaudio updated to v0.11.26.
+
+ -- Olivier Poncet <ponceto@free.fr>  Thu, 31 Dec 2026 12:30:00 +0200
+
 xcpc (0.54.0-1) unstable; urgency=medium
 
   * FDC emulation improved/fixed
