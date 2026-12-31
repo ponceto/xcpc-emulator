@@ -298,6 +298,7 @@ private: // cpu interface
     virtual auto cpu_iorq_m1(cpu::Instance& instance, uint16_t port, uint8_t data) -> uint8_t override final;
     virtual auto cpu_iorq_rd(cpu::Instance& instance, uint16_t port, uint8_t data) -> uint8_t override final;
     virtual auto cpu_iorq_wr(cpu::Instance& instance, uint16_t port, uint8_t data) -> uint8_t override final;
+    virtual auto cpu_advance_bus(cpu::Instance& instance, uint32_t t_states) -> void override final;
 
 private: // vga interface
     virtual auto vga_raise_nmi(vga::Instance& instance, uint8_t value) -> uint8_t override final;

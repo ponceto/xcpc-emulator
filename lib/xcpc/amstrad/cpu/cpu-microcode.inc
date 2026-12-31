@@ -111,6 +111,11 @@
         m_addu_rg(I_PERIOD, states); \
     } while(0)
 
+#define m_advance_bus(states) \
+    do { \
+        ADVANCE_BUS((SELF), (states)); \
+    } while(0)
+
 // ---------------------------------------------------------------------------
 // fetch pseudo micro-instructions
 // ---------------------------------------------------------------------------
@@ -318,6 +323,7 @@
 
 #define m_ini() \
     do { \
+        m_advance_bus(1); \
         m_iorq_rd(BC_W, R0_L); \
         m_load_rg(WZ_W, BC_W + 1); \
         m_subu_rg(BC_H, 0x01); \
@@ -343,6 +349,7 @@
 
 #define m_inir() \
     do { \
+        m_advance_bus(1); \
         m_iorq_rd(BC_W, R0_L); \
         m_load_rg(WZ_W, BC_W + 1); \
         m_subu_rg(BC_H, 0x01); \
@@ -374,6 +381,7 @@
 
 #define m_ind() \
     do { \
+        m_advance_bus(1); \
         m_iorq_rd(BC_W, R0_L); \
         m_load_rg(WZ_W, BC_W - 1); \
         m_subu_rg(BC_H, 0x01); \
@@ -399,6 +407,7 @@
 
 #define m_indr() \
     do { \
+        m_advance_bus(1); \
         m_iorq_rd(BC_W, R0_L); \
         m_load_rg(WZ_W, BC_W - 1); \
         m_subu_rg(BC_H, 0x01); \
@@ -506,6 +515,7 @@
 
 #define m_outi() \
     do { \
+        m_advance_bus(1); \
         m_mreq_rd(HL_W, R0_L); \
         m_subu_rg(BC_H, 0x01); \
         m_load_rg(WZ_W, BC_W + 1); \
@@ -531,6 +541,7 @@
 
 #define m_otir() \
     do { \
+        m_advance_bus(1); \
         m_mreq_rd(HL_W, R0_L); \
         m_subu_rg(BC_H, 0x01); \
         m_load_rg(WZ_W, BC_W + 1); \
@@ -562,6 +573,7 @@
 
 #define m_outd() \
     do { \
+        m_advance_bus(1); \
         m_mreq_rd(HL_W, R0_L); \
         m_subu_rg(BC_H, 0x01); \
         m_load_rg(WZ_W, BC_W - 1); \
@@ -587,6 +599,7 @@
 
 #define m_otdr() \
     do { \
+        m_advance_bus(1); \
         m_mreq_rd(HL_W, R0_L); \
         m_subu_rg(BC_H, 0x01); \
         m_load_rg(WZ_W, BC_W - 1); \
@@ -868,6 +881,7 @@
 
 #define m_push_r16(reg1) \
     do { \
+        m_advance_bus(1); \
         m_load_rg(R0_W, reg1); \
         m_subu_rg(SP_W, 0x01); \
         m_mreq_wr(SP_W, R0_H); \
@@ -1741,6 +1755,7 @@
 #define m_inc_ind_r16_plus_i08(reg1) \
     do { \
         WZ_W = reg1 + SBYTE(MREQ_RD(SELF, PC_W++, 0x00)); \
+        m_advance_bus(5); \
         m_mreq_rd(WZ_W, R1_L); \
         m_inc_r08(R1_L); \
         m_mreq_wr(WZ_W, R1_L); \
@@ -1803,6 +1818,7 @@
 #define m_dec_ind_r16_plus_i08(reg1) \
     do { \
         WZ_W = reg1 + SBYTE(MREQ_RD(SELF, PC_W++, 0x00)); \
+        m_advance_bus(5); \
         m_mreq_rd(WZ_W, R1_L); \
         m_dec_r08(R1_L); \
         m_mreq_wr(WZ_W, R1_L); \
@@ -1927,6 +1943,7 @@
 
 #define m_djnz_i08() \
     do { \
+        m_advance_bus(1); \
         --BC_H; \
         if(BC_H != 0) { \
             WZ_W = PC_W + SBYTE(MREQ_RD(SELF, PC_W, 0x00)) + 1; \
@@ -1934,7 +1951,7 @@
             m_consume(1, 5); \
         } \
         else { \
-            PC_W += 1; \
+            m_mreq_rd(PC_W++, R0_L); \
         } \
     } while(0)
 
@@ -2149,11 +2166,24 @@
 // ---------------------------------------------------------------------------
 
 /*
+ * int/nmi p
+ */
+
+#define m_int_vec16(addr) \
+    do { \
+        m_mreq_wr(--SP_W, PC_H); \
+        m_mreq_wr(--SP_W, PC_L); \
+        m_load_rg(WZ_W, addr); \
+        m_load_rg(PC_W, WZ_W); \
+    } while(0)
+
+/*
  * rst p
  */
 
 #define m_rst_vec16(addr) \
     do { \
+        m_advance_bus(1); \
         m_mreq_wr(--SP_W, PC_H); \
         m_mreq_wr(--SP_W, PC_L); \
         m_load_rg(WZ_W, addr); \
@@ -2326,6 +2356,7 @@
 
 #define m_ret_nz() \
     do { \
+        m_advance_bus(1); \
         if((AF_L & ZF) == 0) { \
             m_mreq_rd(SP_W++, WZ_L); \
             m_mreq_rd(SP_W++, WZ_H); \
@@ -2340,6 +2371,7 @@
 
 #define m_ret_z() \
     do { \
+        m_advance_bus(1); \
         if((AF_L & ZF) != 0) { \
             m_mreq_rd(SP_W++, WZ_L); \
             m_mreq_rd(SP_W++, WZ_H); \
@@ -2354,6 +2386,7 @@
 
 #define m_ret_nc() \
     do { \
+        m_advance_bus(1); \
         if((AF_L & CF) == 0) { \
             m_mreq_rd(SP_W++, WZ_L); \
             m_mreq_rd(SP_W++, WZ_H); \
@@ -2368,6 +2401,7 @@
 
 #define m_ret_c() \
     do { \
+        m_advance_bus(1); \
         if((AF_L & CF) != 0) { \
             m_mreq_rd(SP_W++, WZ_L); \
             m_mreq_rd(SP_W++, WZ_H); \
@@ -2382,6 +2416,7 @@
 
 #define m_ret_po() \
     do { \
+        m_advance_bus(1); \
         if((AF_L & PF) == 0) { \
             m_mreq_rd(SP_W++, WZ_L); \
             m_mreq_rd(SP_W++, WZ_H); \
@@ -2396,6 +2431,7 @@
 
 #define m_ret_pe() \
     do { \
+        m_advance_bus(1); \
         if((AF_L & PF) != 0) { \
             m_mreq_rd(SP_W++, WZ_L); \
             m_mreq_rd(SP_W++, WZ_H); \
@@ -2410,6 +2446,7 @@
 
 #define m_ret_p() \
     do { \
+        m_advance_bus(1); \
         if((AF_L & SF) == 0) { \
             m_mreq_rd(SP_W++, WZ_L); \
             m_mreq_rd(SP_W++, WZ_H); \
@@ -2424,6 +2461,7 @@
 
 #define m_ret_m() \
     do { \
+        m_advance_bus(1); \
         if((AF_L & SF) != 0) { \
             m_mreq_rd(SP_W++, WZ_L); \
             m_mreq_rd(SP_W++, WZ_H); \

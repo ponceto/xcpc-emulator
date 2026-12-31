@@ -229,6 +229,8 @@ public: // public interface
     virtual auto cpu_iorq_rd(Instance& instance, uint16_t port, uint8_t data) -> uint8_t = 0;
 
     virtual auto cpu_iorq_wr(Instance& instance, uint16_t port, uint8_t data) -> uint8_t = 0;
+
+    virtual auto cpu_advance_bus(Instance& instance, uint32_t t_states) -> void = 0;
 };
 
 }

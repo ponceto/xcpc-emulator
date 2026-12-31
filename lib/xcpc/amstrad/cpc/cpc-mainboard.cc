@@ -3012,6 +3012,11 @@ auto Mainboard::cpu_iorq_wr(cpu::Instance& instance, uint16_t port, uint8_t data
     return data;
 }
 
+auto Mainboard::cpu_advance_bus(cpu::Instance& instance, uint32_t t_states) -> void
+{
+    _state.cpu_bus_pos += t_states;
+}
+
 auto Mainboard::vga_raise_nmi(vga::Instance& instance, uint8_t value) -> uint8_t
 {
     _cpu->pulse_nmi();

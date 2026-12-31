@@ -47,6 +47,7 @@
 #define IORQ_M1 IFACE.cpu_iorq_m1
 #define IORQ_RD IFACE.cpu_iorq_rd
 #define IORQ_WR IFACE.cpu_iorq_wr
+#define ADVANCE_BUS IFACE.cpu_advance_bus
 
 #define AF_R STATE.r_af.l.r
 #define AF_P STATE.r_af.w.h
@@ -431,7 +432,7 @@ prolog:
 check_nmi:
     if(m_take_nmi()) {
         m_refresh_dram();
-        m_rst_vec16(VECTOR_66H);
+        m_int_vec16(VECTOR_66H);
         m_consume(3, 11);
         goto epilog;
     }
@@ -447,7 +448,7 @@ check_int:
                 goto execute_opcode;
             case 1:
                 m_iorq_m1(0x0000, R1_L);
-                m_rst_vec16(VECTOR_38H);
+                m_int_vec16(VECTOR_38H);
                 m_consume(3, 13);
                 break;
             case 2:
