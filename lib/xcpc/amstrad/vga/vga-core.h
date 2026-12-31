@@ -112,6 +112,7 @@ struct State
     uint8_t  vsync_count;
     uint16_t beam_x;
     uint16_t beam_y;
+    int16_t  beam_phase;
     uint8_t  frame_id;
     uint8_t  mode0[256];
     uint8_t  mode1[256];

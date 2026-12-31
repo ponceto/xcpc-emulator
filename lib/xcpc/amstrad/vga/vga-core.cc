@@ -63,6 +63,10 @@ struct BasicTraits
     static constexpr uint16_t BEAM_X0     = 6;
     static constexpr uint16_t BEAM_Y0     = 2;
     static constexpr uint16_t BEAM_XMAX   = 128;
+    static constexpr int      BEAM_CELLS  = 64;
+    static constexpr int      PLL_SCALE   = 16;
+    static constexpr int      PLL_GAIN    = 4;
+    static constexpr int      PLL_RANGE   = (6 * PLL_SCALE);
 };
 
 }
@@ -155,6 +159,7 @@ struct StateTraits final
         state.vsync_count &= 0;
         state.beam_x = BEAM_X0;
         state.beam_y &= 0;
+        state.beam_phase &= 0;
         state.frame_id &= 0;
         clear_frames(state);
     }
@@ -236,10 +241,26 @@ struct StateTraits final
         }
     }
 
+    static inline auto lock_beam(State& state) -> uint16_t
+    {
+        const int error = (((state.beam_x - BEAM_CELLS - BEAM_X0) * PLL_SCALE) + state.beam_phase);
+
+        if((error <= -PLL_RANGE) || (error >= PLL_RANGE)) {
+            state.beam_phase = 0;
+            return BEAM_X0;
+        }
+        else {
+            const int phase = ((BEAM_X0 * PLL_SCALE) + (error - (error / PLL_GAIN)));
+            const int cell  = ((phase + (PLL_SCALE / 2)) / PLL_SCALE);
+            state.beam_phase = (phase - (cell * PLL_SCALE));
+            return cell;
+        }
+    }
+
     static inline auto next_line(State& state) -> void
     {
         fill_cells(state, state.beam_y, state.beam_x, Instance::FRAME_CELLS, 0x00);
-        state.beam_x = BEAM_X0;
+        state.beam_x = lock_beam(state);
         if(++state.beam_y < Instance::FRAME_LINES) {
             fill_cells(state, state.beam_y, 0, state.beam_x, Instance::CELL_BLANK);
         }
