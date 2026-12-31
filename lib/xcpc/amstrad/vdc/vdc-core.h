@@ -80,6 +80,7 @@ struct State
     struct
     {
         uint8_t  hcc; /* horizontal char counter */
+        uint8_t  hce; /* horizontal char end     */
         uint8_t  vcc; /* vertical char counter   */
         uint8_t  slc; /* scanline counter        */
         uint8_t  vac; /* vertical adjust counter */

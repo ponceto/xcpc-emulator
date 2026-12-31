@@ -161,6 +161,7 @@ struct StateTraits final
     static inline auto reset_core(State& state) -> void
     {
         state.core.hcc          = 0;
+        state.core.hce          = 0;
         state.core.vcc          = 0;
         state.core.slc          = 0;
         state.core.vac          = 0;
@@ -206,7 +207,7 @@ auto Instance::reset() -> void
 
 auto Instance::clock() -> void
 {
-    uint8_t const horizontal_total         = (_state.regs.named.horizontal_total         + 1);
+    uint8_t const horizontal_total         = (_state.regs.named.horizontal_total         + 0);
     uint8_t const horizontal_displayed     = (_state.regs.named.horizontal_displayed     + 0);
     uint8_t const horizontal_sync_position = (_state.regs.named.horizontal_sync_position + 0);
     uint8_t const horizontal_sync_width    = (((_state.regs.named.sync_width >> 0) & 0x0f)  );
@@ -224,10 +225,12 @@ auto Instance::clock() -> void
     uint8_t       process_slc              = 0;
 
     if(process_hcc != 0) {
-        if(++_state.core.hcc == horizontal_total) {
+        ++_state.core.hcc;
+        if(_state.core.hce != 0) {
             _state.core.hcc = 0;
             process_slc = 1;
         }
+        _state.core.hce = (_state.core.hcc == horizontal_total);
         if((_state.core.hcc == horizontal_displayed) && (_state.core.slc == maximum_scanline_address) && (_state.core.vac == 0)) {
             _state.core.mar = ((_state.core.mal + horizontal_displayed) & 0x3fff);
         }
@@ -259,6 +262,9 @@ auto Instance::clock() -> void
         else if(++_state.core.slc == scanline_total) {
             _state.core.slc = 0;
             process_vcc = 1;
+        }
+        else {
+            _state.core.slc &= 0x1f;
         }
         if(vertical_sync_signal != 0) {
             _state.core.vsc = ((_state.core.vsc + 1) & 0x0f);
