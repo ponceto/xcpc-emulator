@@ -8,6 +8,8 @@
 	* Audio latency reduced (sound delayed after a stall of the emulation).
 	* CRTC vertical counter fixed (rolling title screen in Xyphoes Fantasy).
 	* FDC emulation fixed (end of cylinder status).
+	* FDC status fixed when a sector is not found (endless loop in the Discology 5 editor).
+	* FDC read ID delay and unformatted tracks fixed (reboot in the Discology 5 editor).
 	* Joystick emulation, pause hotkey, audio channel count and expansion ROM loading fixed.
 	* User interface flickering fixed with the OpenGL renderer.
 	* Stuck keys and joystick directions fixed (focus lost, joystick unplugged).
