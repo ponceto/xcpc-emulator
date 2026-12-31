@@ -103,6 +103,9 @@ struct Traits
         state.cpu_ticks   = 0;
         state.cpu_bus_pos = 0;
         state.cpu_bus_ref = 0;
+        state.cpu_out_cnt = 0;
+        state.cpu_out_prt = 0;
+        state.cpu_out_val = 0;
         state.vdc_clock   = 1000000;
         state.vdc_ticks   = 0;
         state.psg_clock   = 1000000;
@@ -237,6 +240,9 @@ struct Traits
         state.cpu_ticks   &= 0;
         state.cpu_bus_pos &= 0;
         state.cpu_bus_ref &= 0;
+        state.cpu_out_cnt &= 0;
+        state.cpu_out_prt &= 0;
+        state.cpu_out_val &= 0;
         state.vdc_clock   |= 0;
         state.vdc_ticks   &= 0;
         state.psg_clock   |= 0;
@@ -656,6 +662,9 @@ auto Mainboard::clock() -> void
     {
         if((_state.cpu_ticks += _state.cpu_clock) >= _state.cpc_clock) {
             _state.cpu_ticks -= _state.cpc_clock;
+            if((_state.cpu_out_cnt != 0) && (--_state.cpu_out_cnt == 0)) {
+                write_output(_state.cpu_out_prt, _state.cpu_out_val);
+            }
             _cpu->clock();
         }
     };
@@ -2044,6 +2053,7 @@ auto Mainboard::save_cpc(sna::Snapshot& snapshot) -> void
 
     auto save_all = [&]() -> void
     {
+        flush_output();
         save_cpu();
         save_vga();
         save_vdc();
@@ -2055,6 +2065,119 @@ auto Mainboard::save_cpc(sna::Snapshot& snapshot) -> void
     };
 
     return save_all();
+}
+
+auto Mainboard::write_output(uint16_t port, uint8_t data) -> void
+{
+    /* vga-core [0-------xxxxxxxx] [0x7fxx] */ {
+        if((port & 0x8000) == 0) {
+            auto& vga(*(_vga));
+            static_cast<void>(vga.set_value(data));
+        }
+    }
+    /* vdc-6845 [-0------xxxxxxxx] [0xbfxx] */ {
+        if((port & 0x4000) == 0) {
+            auto& vdc(*(_vdc));
+            const uint8_t function = ((port >> 8) & 3);
+            switch(function) {
+                case 0: /* [-0----00xxxxxxxx] [0xbcxx] */
+                    {
+                        static_cast<void>(vdc.set_index(data));
+                    }
+                    break;
+                case 1: /* [-0----01xxxxxxxx] [0xbdxx] */
+                    {
+                        static_cast<void>(vdc.set_value(data));
+                    }
+                    break;
+                case 2: /* [-0----10xxxxxxxx] [0xbexx] */
+                    {
+                        /* illegal */
+                    }
+                    break;
+                case 3: /* [-0----11xxxxxxxx] [0xbfxx] */
+                    {
+                        /* illegal */
+                    }
+                    break;
+            }
+        }
+    }
+    /* rom-conf [--0-----xxxxxxxx] [0xdfxx] */ {
+        if((port & 0x2000) == 0) {
+            auto& vga(*(_vga));
+            static_cast<void>(vga_setup_rom(vga, data));
+        }
+    }
+    /* prt-port [---0----xxxxxxxx] [0xefxx] */ {
+        if((port & 0x1000) == 0) {
+            /* ignore */
+        }
+    }
+    /* ppi-8255 [----0---xxxxxxxx] [0xf7xx] */ {
+        if((port & 0x0800) == 0) {
+            auto& ppi(*(_ppi));
+            const uint8_t function = ((port >> 8) & 3);
+            switch(function) {
+                case 0: /* [----0-00xxxxxxxx] [0xf4xx] */
+                    {
+                        static_cast<void>(ppi.wr_port_a(data));
+                    }
+                    break;
+                case 1: /* [----0-01xxxxxxxx] [0xf5xx] */
+                    {
+                        static_cast<void>(ppi.wr_port_b(data));
+                    }
+                    break;
+                case 2: /* [----0-10xxxxxxxx] [0xf6xx] */
+                    {
+                        static_cast<void>(ppi.wr_port_c(data));
+                    }
+                    break;
+                case 3: /* [----0-11xxxxxxxx] [0xf7xx] */
+                    {
+                        static_cast<void>(ppi.wr_ctrl_p(data));
+                    }
+                    break;
+            }
+        }
+    }
+    /* fdc-765a [-----0--0xxxxxxx] [0xfb7f] */ {
+        if((port & 0x0480) == 0) {
+            auto& fdc(*(_fdc));
+            const uint8_t function = (((port >> 7) & 2) | ((port >> 0) & 1));
+            switch(function) {
+                case 0: /* [-----0-00xxxxxx0] [0xfa7e] */
+                    {
+                        static_cast<void>(fdc.set_motor((((data & 1) << 1) | ((data & 1) << 0))));
+                    }
+                    break;
+                case 1: /* [-----0-00xxxxxx1] [0xfa7f] */
+                    {
+                        static_cast<void>(fdc.set_motor((((data & 1) << 1) | ((data & 1) << 0))));
+                    }
+                    break;
+                case 2: /* [-----0-10xxxxxx0] [0xfb7e] */
+                    {
+                        static_cast<void>(fdc.wr_stat(data));
+                    }
+                    break;
+                case 3: /* [-----0-10xxxxxx1] [0xfb7f] */
+                    {
+                        static_cast<void>(fdc.wr_data(data));
+                    }
+                    break;
+            }
+        }
+    }
+}
+
+auto Mainboard::flush_output() -> void
+{
+    if(_state.cpu_out_cnt != 0) {
+        _state.cpu_out_cnt = 0;
+        write_output(_state.cpu_out_prt, _state.cpu_out_val);
+    }
 }
 
 auto Mainboard::update_vga() -> void
@@ -2907,106 +3030,10 @@ auto Mainboard::cpu_iorq_wr(cpu::Instance& instance, uint16_t port, uint8_t data
     /* wait states */ {
         Traits::wait_states(_state, instance, 2, 4);
     }
-    /* vga-core [0-------xxxxxxxx] [0x7fxx] */ {
-        if((port & 0x8000) == 0) {
-            auto& vga(*(_vga));
-            static_cast<void>(vga.set_value(data));
-        }
-    }
-    /* vdc-6845 [-0------xxxxxxxx] [0xbfxx] */ {
-        if((port & 0x4000) == 0) {
-            auto& vdc(*(_vdc));
-            const uint8_t function = ((port >> 8) & 3);
-            switch(function) {
-                case 0: /* [-0----00xxxxxxxx] [0xbcxx] */
-                    {
-                        static_cast<void>(vdc.set_index(data));
-                    }
-                    break;
-                case 1: /* [-0----01xxxxxxxx] [0xbdxx] */
-                    {
-                        static_cast<void>(vdc.set_value(data));
-                    }
-                    break;
-                case 2: /* [-0----10xxxxxxxx] [0xbexx] */
-                    {
-                        /* illegal */
-                    }
-                    break;
-                case 3: /* [-0----11xxxxxxxx] [0xbfxx] */
-                    {
-                        /* illegal */
-                    }
-                    break;
-            }
-        }
-    }
-    /* rom-conf [--0-----xxxxxxxx] [0xdfxx] */ {
-        if((port & 0x2000) == 0) {
-            auto& vga(*(_vga));
-            static_cast<void>(vga_setup_rom(vga, data));
-        }
-    }
-    /* prt-port [---0----xxxxxxxx] [0xefxx] */ {
-        if((port & 0x1000) == 0) {
-            /* ignore */
-        }
-    }
-    /* ppi-8255 [----0---xxxxxxxx] [0xf7xx] */ {
-        if((port & 0x0800) == 0) {
-            auto& ppi(*(_ppi));
-            const uint8_t function = ((port >> 8) & 3);
-            switch(function) {
-                case 0: /* [----0-00xxxxxxxx] [0xf4xx] */
-                    {
-                        static_cast<void>(ppi.wr_port_a(data));
-                    }
-                    break;
-                case 1: /* [----0-01xxxxxxxx] [0xf5xx] */
-                    {
-                        static_cast<void>(ppi.wr_port_b(data));
-                    }
-                    break;
-                case 2: /* [----0-10xxxxxxxx] [0xf6xx] */
-                    {
-                        static_cast<void>(ppi.wr_port_c(data));
-                    }
-                    break;
-                case 3: /* [----0-11xxxxxxxx] [0xf7xx] */
-                    {
-                        static_cast<void>(ppi.wr_ctrl_p(data));
-                    }
-                    break;
-            }
-        }
-    }
-    /* fdc-765a [-----0--0xxxxxxx] [0xfb7f] */ {
-        if((port & 0x0480) == 0) {
-            auto& fdc(*(_fdc));
-            const uint8_t function = (((port >> 7) & 2) | ((port >> 0) & 1));
-            switch(function) {
-                case 0: /* [-----0-00xxxxxx0] [0xfa7e] */
-                    {
-                        static_cast<void>(fdc.set_motor((((data & 1) << 1) | ((data & 1) << 0))));
-                    }
-                    break;
-                case 1: /* [-----0-00xxxxxx1] [0xfa7f] */
-                    {
-                        static_cast<void>(fdc.set_motor((((data & 1) << 1) | ((data & 1) << 0))));
-                    }
-                    break;
-                case 2: /* [-----0-10xxxxxx0] [0xfb7e] */
-                    {
-                        static_cast<void>(fdc.wr_stat(data));
-                    }
-                    break;
-                case 3: /* [-----0-10xxxxxx1] [0xfb7f] */
-                    {
-                        static_cast<void>(fdc.wr_data(data));
-                    }
-                    break;
-            }
-        }
+    /* iorq wr */ {
+        _state.cpu_out_cnt = (instance->i_period + _state.cpu_bus_pos - 3);
+        _state.cpu_out_prt = port;
+        _state.cpu_out_val = data;
     }
     return data;
 }

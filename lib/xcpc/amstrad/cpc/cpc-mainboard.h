@@ -218,6 +218,9 @@ public: // public types
         uint32_t cpu_ticks;   /* cpu ticks                 */
         uint32_t cpu_bus_pos; /* cpu bus position          */
         uint32_t cpu_bus_ref; /* cpu bus reference         */
+        uint32_t cpu_out_cnt; /* cpu output countdown      */
+        uint16_t cpu_out_prt; /* cpu output port           */
+        uint8_t  cpu_out_val; /* cpu output value          */
         uint32_t vdc_clock;   /* vdc clock                 */
         uint32_t vdc_ticks;   /* vdc ticks                 */
         uint32_t psg_clock;   /* psg clock                 */
@@ -279,6 +282,9 @@ private: // private interface
     auto load_expansion(const std::string& filename, const int index) -> void;
     auto load_cpc(sna::Snapshot& snapshot) -> void;
     auto save_cpc(sna::Snapshot& snapshot) -> void;
+
+    auto write_output(uint16_t port, uint8_t data) -> void;
+    auto flush_output() -> void;
 
     auto update_vga() -> void;
     auto update_pal() -> void;
