@@ -188,6 +188,8 @@ void	 fdl_settype(FDRV_PTR fd, const char *s);
 /* Set the LIBDSK compression type. NULL for automatic */
 const char *   fdl_getcomp(FDRV_PTR fd);		
 void	 fdl_setcomp(FDRV_PTR fd, const char *s);
+/* [xcpc] Number of sectors of the current track, 0 if there is none */
+int	 fdl_getsectors(FDRV_PTR fd, int head);
 #endif
 
 

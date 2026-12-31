@@ -156,7 +156,8 @@ static void fdc_xlt_error(FDC_765 *self, fd_err_t error)
 				  self->fdc_st0 |= 0x40;
 				  self->fdc_st2 |= 0x02; break;
                 case FD_E_NOADDR: self->fdc_st0 |= 0x40;
-                                  self->fdc_st2 |= 0x01; break;
+				  /* [xcpc] sector ID not found: ST1 ND, not ST2 MD */
+                                  self->fdc_st1 |= 0x04; break;
                 case FD_E_NODATA: self->fdc_st0 |= 0x40;
                                   self->fdc_st1 |= 0x04; break;
 		case FD_E_DATAERR:

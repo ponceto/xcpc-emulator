@@ -492,4 +492,22 @@ void     fdl_setcomp(FDRV_PTR fd, const char *s)
 	}
 }
 
+/* [xcpc] Number of sectors of the current track, 0 if there is none */
+int      fdl_getsectors(FDRV_PTR fd, int head)
+{
+	dsk_psect_t count = 0;
+	DSK_FORMAT *ids = NULL;
+
+        if (fd->fd_vtable == &fdv_libdsk)
+        {
+                LIBDSK_FLOPPY_DRIVE *fdl = (LIBDSK_FLOPPY_DRIVE *)fd;
+
+		if (!fdl->fdl_diskp) return 0;
+		if (dsk_ptrackids(fdl->fdl_diskp, &fdl->fdl_diskg,
+			fd->fd_cylinder, head, &count, &ids)) return 0;
+		dsk_free(ids);
+	}
+	return count;
+}
+
 #endif	// def NO_LIBDSK_H
