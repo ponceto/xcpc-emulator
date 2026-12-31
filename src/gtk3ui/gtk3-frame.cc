@@ -46,7 +46,14 @@ struct FrameTraits
 {
     static auto create_frame(const std::string& string = "label") -> GtkWidget*
     {
-        return ::gtk_frame_new(string.c_str());
+        return ::gtk_frame_new(string.empty() ? nullptr : string.c_str());
+    }
+
+    static auto set_shadow_type(Frame& frame, GtkShadowType type) -> void
+    {
+        if(frame) {
+            ::gtk_frame_set_shadow_type(frame, type);
+        }
     }
 };
 
@@ -84,6 +91,11 @@ auto Frame::create_frame(const std::string& string) -> void
         _instance = traits::create_frame(string);
         traits::register_widget_instance(_instance);
     }
+}
+
+auto Frame::set_shadow_type(GtkShadowType type) -> void
+{
+    return traits::set_shadow_type(*this, type);
 }
 
 }

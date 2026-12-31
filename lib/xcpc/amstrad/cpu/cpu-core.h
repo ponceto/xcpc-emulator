@@ -91,6 +91,8 @@ struct State
     Register r_pc; /* Program Counter     */
     Register r_ir; /* Interrupt & Refresh */
     Register r_st; /* IFF, IM & Control   */
+    Register r_wz; /* MEMPTR              */
+    Register r_qf; /* Q Flags             */
     uint32_t m_cycles;
     uint32_t t_states;
     uint32_t i_period;
@@ -227,6 +229,8 @@ public: // public interface
     virtual auto cpu_iorq_rd(Instance& instance, uint16_t port, uint8_t data) -> uint8_t = 0;
 
     virtual auto cpu_iorq_wr(Instance& instance, uint16_t port, uint8_t data) -> uint8_t = 0;
+
+    virtual auto cpu_advance_bus(Instance& instance, uint32_t t_states) -> void = 0;
 };
 
 }

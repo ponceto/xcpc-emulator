@@ -8,6 +8,7 @@ Here is a non-exhaustive list of supported features:
   - Full X11 with XShm extension.
   - No Wayland support but runs well under XWayland.
   - Two rendering backends: OpenGL (default) and legacy XImage, selectable at runtime.
+  - Picture captured every microsecond as the beam draws it: ink, border and CRTC register changes in the middle of a line are shown where they happen.
   - CRT monitor emulation (barrel distortion, scanlines, shadow mask, vignetting) via a GLSL shader, adjustable at runtime.
   - Audio output of the PSG (AY-3-8912) through the portable miniaudio backend (mono, stereo or surround).
   - Adaptive frame-rate.

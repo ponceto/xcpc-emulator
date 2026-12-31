@@ -902,11 +902,11 @@
                 m_consume(m_cycles, t_states);
             }
             break;
-        case 0x71: /* out (c),f */
+        case 0x71: /* out (c),0 */
             {
                 constexpr uint32_t m_cycles = (3 - 1);
                 constexpr uint32_t t_states = (12 - 4);
-                m_out_ind_r08_r08(BC_L, AF_L);
+                m_out_ind_r08_r08(BC_L, 0x00);
                 m_consume(m_cycles, t_states);
             }
             break;

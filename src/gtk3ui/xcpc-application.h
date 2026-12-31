@@ -611,20 +611,33 @@ public: // public interface
 
     auto set_drive1(const std::string& drive1, bool active) -> void;
 
+    auto set_joyemu(bool active) -> void;
+
     auto set_system(const std::string& system) -> void;
 
     auto set_volume(const std::string& volume) -> void;
 
     auto set_stats(const std::string& stats) -> void;
 
+private: // private interface
+    auto set_indicator(gtk3::Label& indicator, const std::string& name, bool active) -> void;
+
 private: // private data
     gtk3::HBox& _self;
-    gtk3::Label _state;
-    gtk3::Label _drive0;
-    gtk3::Label _drive1;
-    gtk3::Label _system;
-    gtk3::Label _volume;
-    gtk3::Label _stats;
+    gtk3::Frame _state_frame;
+    gtk3::Label _state_label;
+    gtk3::Frame _drive0_frame;
+    gtk3::Label _drive0_label;
+    gtk3::Frame _drive1_frame;
+    gtk3::Label _drive1_label;
+    gtk3::Frame _joyemu_frame;
+    gtk3::Label _joyemu_label;
+    gtk3::Frame _system_frame;
+    gtk3::Label _system_label;
+    gtk3::Frame _volume_frame;
+    gtk3::Label _volume_label;
+    gtk3::Frame _stats_frame;
+    gtk3::Label _stats_label;
     std::string _drive0_markup;
     std::string _drive1_markup;
 };
@@ -993,6 +1006,8 @@ public: // public signals
     virtual auto on_joystick_emulation_enable() -> void override final;
 
     virtual auto on_joystick_emulation_disable() -> void override final;
+
+    virtual auto on_joystick_emulation_toggle() -> void override final;
 
     virtual auto on_help() -> void override final;
 

@@ -540,12 +540,25 @@ struct Callbacks
         }
     }
 
+    static auto on_joystick_emulation_toggle(GtkWidget* widget, Application* application) -> void
+    {
+        if(application != nullptr) {
+            application->on_joystick_emulation_toggle();
+        }
+    }
+
     static auto on_hotkey(GtkWidget* widget, KeySym* keysym, Application* application) -> void
     {
         if(keysym != nullptr) {
             switch(*keysym) {
                 case XK_Pause:
                     on_emulator_pause(widget, application);
+                    break;
+                case XK_Home:
+                    on_joystick_emulation_toggle(widget, application);
+                    break;
+                case XK_End:
+                    on_joystick_emulation_toggle(widget, application);
                     break;
                 case XK_F1:
                     on_help(widget, application);
@@ -784,6 +797,7 @@ auto ControlsMenu::build() -> void
     auto build_emulator_pause = [&]() -> void
     {
         _emulator_pause.create_menu_item_with_label(_("Pause"));
+        _emulator_pause.set_accel(GDK_KEY_Pause, GdkModifierType(0));
         _emulator_pause.add_activate_callback(G_CALLBACK(&Callbacks::on_emulator_pause), &_application);
         _menu.append(_emulator_pause);
     };
@@ -1979,12 +1993,20 @@ InfoBar::InfoBar(Application& application)
     : AppWidget(application)
     , gtk3::HBox(nullptr)
     , _self(*this)
-    , _state(nullptr)
-    , _drive0(nullptr)
-    , _drive1(nullptr)
-    , _system(nullptr)
-    , _volume(nullptr)
-    , _stats(nullptr)
+    , _state_frame(nullptr)
+    , _state_label(nullptr)
+    , _drive0_frame(nullptr)
+    , _drive0_label(nullptr)
+    , _drive1_frame(nullptr)
+    , _drive1_label(nullptr)
+    , _joyemu_frame(nullptr)
+    , _joyemu_label(nullptr)
+    , _system_frame(nullptr)
+    , _system_label(nullptr)
+    , _volume_frame(nullptr)
+    , _volume_label(nullptr)
+    , _stats_frame(nullptr)
+    , _stats_label(nullptr)
 {
 }
 
@@ -1997,41 +2019,62 @@ auto InfoBar::build() -> void
 
     auto build_state = [&]() -> void
     {
-        _state.create_label(_("State"));
-        _self.pack_start(_state, false, true, 2);
+        _state_frame.create_frame("");
+        _self.pack_start(_state_frame, false, true, 2);
+        _state_label.create_label(_("State"));
+        _state_frame.add(_state_label);
     };
 
     auto build_drive0 = [&]() -> void
     {
-        _drive0.create_label(_("Drive A"));
-        _drive0.set_ellipsize(PANGO_ELLIPSIZE_MIDDLE);
-        _self.pack_start(_drive0, false, true, 2);
+        _drive0_frame.create_frame("");
+        _self.pack_start(_drive0_frame, false, true, 2);
+        _drive0_label.create_label(_("Drive A"));
+        _drive0_label.set_ellipsize(PANGO_ELLIPSIZE_MIDDLE);
+        _drive0_frame.add(_drive0_label);
     };
 
     auto build_drive1 = [&]() -> void
     {
-        _drive1.create_label(_("Drive B"));
-        _drive1.set_ellipsize(PANGO_ELLIPSIZE_MIDDLE);
-        _self.pack_start(_drive1, false, true, 2);
+        _drive1_frame.create_frame("");
+        _self.pack_start(_drive1_frame, false, true, 2);
+        _drive1_label.create_label(_("Drive B"));
+        _drive1_label.set_ellipsize(PANGO_ELLIPSIZE_MIDDLE);
+        _drive1_frame.add(_drive1_label);
+    };
+
+    auto build_joyemu = [&]() -> void
+    {
+        _joyemu_frame.create_frame("");
+        _self.pack_start(_joyemu_frame, false, true, 2);
+        _joyemu_label.create_label(_("JOYEMU"));
+        _joyemu_frame.add(_joyemu_label);
     };
 
     auto build_system = [&]() -> void
     {
-        _system.create_label(_("System"));
-        _system.set_ellipsize(PANGO_ELLIPSIZE_MIDDLE);
-        _self.pack_start(_system, true, true, 2);
+        _system_frame.create_frame("");
+        _system_frame.set_shadow_type(GTK_SHADOW_NONE);
+        _self.pack_start(_system_frame, true, true, 2);
+        _system_label.create_label(_("System"));
+        _system_label.set_ellipsize(PANGO_ELLIPSIZE_MIDDLE);
+        _system_frame.add(_system_label);
     };
 
     auto build_volume = [&]() -> void
     {
-        _volume.create_label(_("Volume"));
-        _self.pack_start(_volume, false, true, 2);
+        _volume_frame.create_frame("");
+        _self.pack_start(_volume_frame, false, true, 2);
+        _volume_label.create_label(_("Volume"));
+        _volume_frame.add(_volume_label);
     };
 
     auto build_stats = [&]() -> void
     {
-        _stats.create_label(_("Stats"));
-        _self.pack_end(_stats, false, true, 2);
+        _stats_frame.create_frame("");
+        _self.pack_end(_stats_frame, false, true, 2);
+        _stats_label.create_label(_("Stats"));
+        _stats_frame.add(_stats_label);
     };
 
     auto build_all = [&]() -> void
@@ -2040,6 +2083,7 @@ auto InfoBar::build() -> void
         build_state();
         build_drive0();
         build_drive1();
+        build_joyemu();
         build_system();
         build_volume();
         build_stats();
@@ -2064,7 +2108,7 @@ auto InfoBar::set_state(const std::string& state) -> void
 
     auto update_label = [&]() -> void
     {
-        _state.set_markup(label);
+        _state_label.set_markup(label);
     };
 
     auto update = [&]() -> void
@@ -2095,7 +2139,7 @@ auto InfoBar::set_drive0(const std::string& drive0, bool active) -> void
     {
         if(label != _drive0_markup) {
             _drive0_markup = label;
-            _drive0.set_markup(label);
+            _drive0_label.set_markup(label);
         }
     };
 
@@ -2127,7 +2171,7 @@ auto InfoBar::set_drive1(const std::string& drive1, bool active) -> void
     {
         if(label != _drive1_markup) {
             _drive1_markup = label;
-            _drive1.set_markup(label);
+            _drive1_label.set_markup(label);
         }
     };
 
@@ -2138,6 +2182,11 @@ auto InfoBar::set_drive1(const std::string& drive1, bool active) -> void
     };
 
     return update();
+}
+
+auto InfoBar::set_joyemu(bool active) -> void
+{
+    return set_indicator(_joyemu_label, _("JOYEMU"), active);
 }
 
 auto InfoBar::set_system(const std::string& system) -> void
@@ -2156,7 +2205,7 @@ auto InfoBar::set_system(const std::string& system) -> void
 
     auto update_label = [&]() -> void
     {
-        _system.set_markup(label);
+        _system_label.set_markup(label);
     };
 
     auto update = [&]() -> void
@@ -2174,7 +2223,7 @@ auto InfoBar::set_volume(const std::string& volume) -> void
 
     auto format_label = [&]() -> void
     {
-        const char* format = "%s";
+        const char* format = "<span> %s </span>";
         char*       string = ::g_markup_printf_escaped(format, volume.c_str());
         if(string != nullptr) {
             std::string(string).swap(label);
@@ -2184,7 +2233,7 @@ auto InfoBar::set_volume(const std::string& volume) -> void
 
     auto update_label = [&]() -> void
     {
-        _volume.set_markup(label);
+        _volume_label.set_markup(label);
     };
 
     auto update = [&]() -> void
@@ -2202,7 +2251,7 @@ auto InfoBar::set_stats(const std::string& stats) -> void
 
     auto format_label = [&]() -> void
     {
-        const char* format = "%s";
+        const char* format = "<span> %s </span>";
         char*       string = ::g_markup_printf_escaped(format, stats.c_str());
         if(string != nullptr) {
             std::string(string).swap(label);
@@ -2212,7 +2261,36 @@ auto InfoBar::set_stats(const std::string& stats) -> void
 
     auto update_label = [&]() -> void
     {
-        _stats.set_markup(label);
+        _stats_label.set_markup(label);
+    };
+
+    auto update = [&]() -> void
+    {
+        format_label();
+        update_label();
+    };
+
+    return update();
+}
+
+auto InfoBar::set_indicator(gtk3::Label& indicator, const std::string& name, bool active) -> void
+{
+    std::string label(_("{unknown}"));
+
+    auto format_label = [&]() -> void
+    {
+        const char* format = (active != false ? "<span foreground='grey90' background='darkgreen'> %s </span>"
+                                               : "<span alpha='40%%'> %s </span>");
+        char*       string = ::g_markup_printf_escaped(format, name.c_str());
+        if(string != nullptr) {
+            std::string(string).swap(label);
+            string = (g_free(string), nullptr);
+        }
+    };
+
+    auto update_label = [&]() -> void
+    {
+        indicator.set_markup(label);
     };
 
     auto update = [&]() -> void
@@ -2517,7 +2595,8 @@ namespace xcpc {
 Environ::Environ()
     : base::Environ()
 {
-    setenv("GDK_BACKEND", "x11");
+    set("GDK_BACKEND", "x11");
+    set("GDK_GL", get("GDK_GL", "software-draw-surface"));
 }
 
 }
@@ -2774,6 +2853,7 @@ auto Application::set_renderer_type(const std::string& renderer_type) -> void
             work_wnd().destroy();
             _machine->set_renderer_type(renderer_type);
             work_wnd().build();
+            work_wnd().set_joystick_emulation(_globals.input.joystick_emulation);
         }
     }
     catch(const std::exception& e) {
@@ -2826,7 +2906,7 @@ auto Application::on_startup() -> void
             }
         }
         else {
-            _machine->set_renderer_type("ximage");
+            _machine->set_renderer_type("opengl");
         }
     };
 
@@ -3187,6 +3267,12 @@ auto Application::on_joystick_emulation_disable() -> void
     _globals.input.joystick_emulation = false;
 }
 
+auto Application::on_joystick_emulation_toggle() -> void
+{
+    update_input();
+    _globals.input.joystick_emulation = work_wnd().get_joystick_emulation();
+}
+
 auto Application::on_joystick0_connect() -> void
 {
     set_joystick0(Utils::get_joystick0());
@@ -3224,7 +3310,7 @@ auto Application::on_about() -> void
 auto Application::start_timer() -> void
 {
     static constexpr guint interval     = 1511;
-    static constexpr guint drv_interval =  127;
+    static constexpr guint drv_interval =   19;
 
     if(_timer != 0) {
         _timer = (static_cast<void>(::g_source_remove(_timer)), 0);
@@ -3449,9 +3535,22 @@ auto Application::update_stats() -> void
 
 auto Application::update_input() -> void
 {
+    const bool enabled = work_wnd().get_joystick_emulation();
+
+    auto update_menu = [&]() -> void
+    {
+        menu_bar().set_joystick_emulation(enabled);
+    };
+
+    auto update_indicator = [&]() -> void
+    {
+        info_bar().set_joyemu(enabled);
+    };
+
     auto do_update = [&]() -> void
     {
-        menu_bar().set_joystick_emulation(work_wnd().get_joystick_emulation());
+        update_menu();
+        update_indicator();
     };
 
     return do_update();

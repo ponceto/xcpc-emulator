@@ -55,7 +55,7 @@ DRV_CLASS dc_cpcemu =
 	cpcemu_option_enum,	/* List driver-specific options */
 	cpcemu_option_set,	/* Set a driver-specific option */
 	cpcemu_option_get,	/* Get a driver-specific option */
-	NULL/*cpcemu_trackids*/,/* Read headers for an entire track at once */
+	cpcemu_trackids,/* Read headers for an entire track at once */
 	NULL			/* Read raw track, including sector headers */
 };
 
@@ -81,7 +81,7 @@ DRV_CLASS dc_cpcext =
 	cpcemu_option_enum,	/* List driver-specific options */
 	cpcemu_option_set,	/* Set a driver-specific option */
 	cpcemu_option_get,	/* Get a driver-specific option */
-	NULL/*cpcemu_trackids*/,/* Read headers for an entire track at once */
+	cpcemu_trackids,/* Read headers for an entire track at once */
 	NULL			/* Read raw track, including sector headers */
 };			  
 
@@ -306,6 +306,15 @@ static dsk_err_t load_track_header(CPCEMU_DSK_DRIVER *self,
 
 	track = lookup_track(self, geom, cylinder, head);
 	if (track < 0) return DSK_ERR_SEEKFAIL;	   /* Bad track */
+	/* [xcpc] An unformatted track of an extended DSK has a null size: do
+	 * not read the header of the next one */
+	if (!memcmp(self->cpc_dskhead, "EXTENDED", 8))
+	{
+		int trkno = cylinder;
+		if (self->cpc_dskhead[0x31] > 1) trkno *= 2;
+		trkno += head;
+		if (self->cpc_dskhead[0x34 + trkno] == 0) return DSK_ERR_NOADDR;
+	}
 	fseek(self->cpc_fp, track, SEEK_SET);
 	if (fread(self->cpc_trkhead, 1, 256, self->cpc_fp) < 256)
 		return DSK_ERR_NOADDR;			  /* Missing address mark */
@@ -1012,8 +1021,9 @@ dsk_err_t cpcemu_xseek(DSK_DRIVER *self, const DSK_GEOMETRY *geom,
 
 /* 1.1.11: This function shouldn't be necessary, because DSK's emulation of
  * a real diskette ought to be good enough that the generic one works.
- * I've left it in, but not compiling. */
-#if 0
+ * I've left it in, but not compiling.
+ * [xcpc] Compiled again: the generic one counts duplicate sector IDs once and
+ * moves the current sector. */
 dsk_err_t cpcemu_trackids(DSK_DRIVER *self, const DSK_GEOMETRY *geom,
 			  dsk_pcyl_t cyl, dsk_phead_t head,
 			  dsk_psect_t *count, DSK_FORMAT **result)
@@ -1082,7 +1092,6 @@ dsk_err_t cpcemu_trackids(DSK_DRIVER *self, const DSK_GEOMETRY *geom,
 	memcpy(*result, headers, maxsec * sizeof(DSK_FORMAT)) ;
 	return DSK_ERR_OK;
 }
-#endif
 
 dsk_err_t cpcemu_status(DSK_DRIVER *self, const DSK_GEOMETRY *geom,
 					  dsk_phead_t head, unsigned char *result)

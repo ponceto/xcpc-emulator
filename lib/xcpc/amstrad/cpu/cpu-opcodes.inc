@@ -18,7 +18,7 @@
             {
                 constexpr uint32_t m_cycles = (2);
                 constexpr uint32_t t_states = (7);
-                m_ld_ind_r16_r08(BC_W, AF_H);
+                m_ld_ind_r16_a(BC_W);
                 m_consume(m_cycles, t_states);
             }
             break;
@@ -82,7 +82,7 @@
             {
                 constexpr uint32_t m_cycles = (2);
                 constexpr uint32_t t_states = (7);
-                m_ld_r08_ind_r16(AF_H, BC_W);
+                m_ld_a_ind_r16(BC_W);
                 m_consume(m_cycles, t_states);
             }
             break;
@@ -146,7 +146,7 @@
             {
                 constexpr uint32_t m_cycles = (2);
                 constexpr uint32_t t_states = (7);
-                m_ld_ind_r16_r08(DE_W, AF_H);
+                m_ld_ind_r16_a(DE_W);
                 m_consume(m_cycles, t_states);
             }
             break;
@@ -210,7 +210,7 @@
             {
                 constexpr uint32_t m_cycles = (2);
                 constexpr uint32_t t_states = (7);
-                m_ld_r08_ind_r16(AF_H, DE_W);
+                m_ld_a_ind_r16(DE_W);
                 m_consume(m_cycles, t_states);
             }
             break;

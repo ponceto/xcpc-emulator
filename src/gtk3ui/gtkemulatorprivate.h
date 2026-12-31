@@ -71,6 +71,22 @@ G_BEGIN_DECLS
 #define JS_EVENT_INIT 0x80
 #endif
 
+#ifndef JS_KEY_UP
+#define JS_KEY_UP 0x01
+#endif
+
+#ifndef JS_KEY_DOWN
+#define JS_KEY_DOWN 0x02
+#endif
+
+#ifndef JS_KEY_LEFT
+#define JS_KEY_LEFT 0x04
+#endif
+
+#ifndef JS_KEY_RIGHT
+#define JS_KEY_RIGHT 0x08
+#endif
+
 G_END_DECLS
 
 #endif /* __GTK_EMULATOR_PRIVATE_H__ */

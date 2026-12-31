@@ -1,56 +1,91 @@
+2026-12-30	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
+
+	* Display rendering rewritten, accurate to the microsecond (mid-line ink, border and CRTC changes).
+	* Z80 undocumented behaviour fixed.
+	* Gate Array wait states improved.
+	* Z80 instructions timing fixed (PUSH, RST, RET cc, DJNZ, block I/O; drifting picture in Pinball Dreams).
+	* Port writes timing fixed (scrambled tables in Pinball Dreams).
+	* RAM configuration decoding fixed on the CPC 6128 (unused bits ignored as on the real hardware).
+	* PSG emulation fixed for digitized voices.
+	* PPI and PSG data bus emulation fixed (jerky moves in Prehistorik).
+	* Audio latency reduced (sound delayed after a stall of the emulation).
+	* CRTC vertical counter fixed (rolling title screen in Xyphoes Fantasy).
+	* CRTC vertical display enable fixed (garbage in Pinball Dreams, missing menu line in Xyphoes Fantasy).
+	* CRTC scanline counter and end of line fixed (scrambled tables in Pinball Dreams).
+	* Monitor horizontal synchronization fixed (shaking pictures in Pinball Dreams).
+	* FDC emulation fixed (end of cylinder status).
+	* FDC status fixed when a sector is not found (endless loop in the Discology 5 editor).
+	* FDC read ID delay and unformatted tracks fixed (reboot in the Discology 5 editor).
+	* Joystick emulation, pause hotkey, audio channel count and expansion ROM loading fixed.
+	* User interface flickering fixed with the OpenGL renderer.
+	* Stuck keys and joystick directions fixed (focus lost, joystick unplugged).
+	* Joystick fire buttons mapping fixed.
+	* Joystick emulation indicator and frames added to the status bar.
+	* Joystick emulation toggled with Home/End saved, and kept when the renderer is changed.
+	* HiDPI displays support improved.
+	* CRT emulation improved (scanlines at any window size, more realistic default settings).
+	* CRT emulation phosphor mask and tube outline fixed (measured on a real CTM 644 monitor).
+	* Miniaudio updated to v0.11.26.
+
 2026-12-21	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
-	* FDC emulation improved/fixed
-	* Some minor fixes (typos, ...)
-	* Debian packaging improved
+	* FDC emulation fixed (Speedlock protection).
+	* Some minor fixes (typos, ...).
+	* Debian packaging improved (bookworm/trixie).
 
 2026-08-07	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
-	* Compilation fixes (GLib + Gtk)
-	* Some bug fixes and refactoring
-	* New OpenGL renderer (some UI rendering glitches may persist)
-	* Emulator Settings are loaded/saved from/to disk (~/.config/xcpc/xcpc.conf)
-	* Some UI improvements and refactoring
-	* Zip support for disk images
-	* Better disk images compatibility
-	* Better PSG support for digitized sounds
-	* AppImage support
+	* Compilation fixes (GLib + Gtk).
+	* Some bug fixes and refactoring.
+	* New OpenGL renderer (some UI rendering glitches may persist).
+	* Emulator settings are loaded/saved from/to disk (~/.config/xcpc/xcpc.conf).
+	* Some UI improvements and refactoring.
+	* Zip support for disk images.
+	* Better disk images compatibility.
+	* Better PSG support for digitized sounds.
+	* AppImage support.
+	* Z80 emulation core fixed.
+	* Video and audio settings dialogs (CRT emulation adjustable at runtime).
+	* Surround 4.0 audio output.
+	* Floppy drive activity indicator.
+	* Fallback to the XImage renderer when OpenGL is not available.
 
 2024-09-08	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
-	* Better Linux joystick support
-	* BSD compilation fixed
+	* Better Linux joystick support.
+	* BSD compilation fixed.
 
 2024-08-09	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
-	* Full support for french keyboard
-	* Better joystick handling
-	* Refactoring, better machine setup
-	* Machine selectable from GUI
-	* Manufacturer selectable from GUI
-	* GUI code cleanup/refactoring
-	* Desktop integration and mime types
+	* Full support for french keyboard.
+	* Better joystick handling.
+	* Refactoring, better machine setup.
+	* Machine selectable from GUI.
+	* Manufacturer selectable from GUI.
+	* GUI code cleanup/refactoring.
+	* Desktop integration and mime types.
 
 2024-08-03	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
-	* Z80 unofficial flags fixed for BIT r,n
-	* Z80 emulation is 100% compliant with the `zexall` testsuite
-	* The `--turbo` option is replaced by `--speedup` option
-	* The CRTC emulation is fixed and improved
+	* Z80 unofficial flags fixed for BIT r,n.
+	* Z80 emulation is 100% compliant with the `zexall` testsuite.
+	* The `--turbo` option is replaced by `--speedup` option.
+	* The CRTC emulation is fixed and improved.
 
 2024-07-29	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
-	* Major cleanup and refactoring
-	* Codebase rewritten and moved to C++
-	* Portaudio support removed
-	* Miniaudio support added (embedded)
-	* Emulation is more accurate, better timings
-	* Disk images can now be created from emulator
-	* Support for all interrupts modes
-	* Intrinsic user interface removed
-	* Athena user interface removed
-	* Motif2 user interface removed
-	* Gtk+-3.x user interface rewritten
+	* Major cleanup and refactoring.
+	* Codebase rewritten and moved to C++.
+	* Portaudio support removed.
+	* Miniaudio support added (embedded).
+	* Emulation is more accurate, better timings.
+	* Disk images can now be created from emulator.
+	* Support for all interrupt modes.
+	* Intrinsic user interface removed.
+	* Athena user interface removed.
+	* Motif2 user interface removed.
+	* Gtk+-3.x user interface rewritten.
+	* Built-in ROMs removed.
 
 2023-04-08	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
@@ -63,6 +98,8 @@
 	* User interface refactoring.
 	* Command-line parsing fixed.
 	* Some emulation fixes.
+	* Preliminary sound support (PortAudio).
+	* Environment variables support.
 	* Autotoolization updated.
 	* CI/CD and debianization.
 	* Documentation fixed and updated.
@@ -103,7 +140,7 @@
 
 2021-04-09	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
-	* Refactoring and lot's of improvements.
+	* Refactoring and lots of improvements.
 	* CRTC-6845 emulation rewritten.
 	* PPI-8255 emulation improved.
 	* AY-3-8912 preliminary emulation (regs & I/O).
@@ -120,7 +157,7 @@
 
 2021-03-29	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
-	* SIGBUS error fix on big-endian systems (Sparc, ...)
+	* SIGBUS error fix on big-endian systems (Sparc, ...).
 
 2021-03-25	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
@@ -129,7 +166,7 @@
 	* Codebase cleaned.
 	* Some bugs fixed.
 	* Compilation warnings fixed.
-	* Lot's of improvements.
+	* Lots of improvements.
 	* GLib-2.0 / GObject-2.0 dependency removed.
 
 2021-03-16	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
@@ -160,13 +197,22 @@
 2012-05-08	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
 	* Copyright modification for 2012.
+	* COPYING file added (GPLv2).
+
+2008-09-28	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
+
+	* Migration to the new Z80 core.
+	* Xdnd protocol bug fixed.
+	* More precise interrupt generation.
+	* Video sync & timing improvements.
 
 2008-01-11	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
 	* Copyright modification for 2008.
-	* Initial snapshot loading (--snapshot=filename).
+	* Initial snapshot loading (--snapshot=filename), thanks to Johannes Rosky.
 	* Embedded libdsk (external dependency removed).
 	* Z80 core cleanup & reimplementation.
+	* Z80 INT & NMI handling improvements.
 
 2007-01-22	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
@@ -177,6 +223,7 @@
 	* TODO section added into the README.
 	* Copyright modification for 2007.
 	* XemEmulator widget correction (thanks to Andrea Musuruane).
+	* Amstrad CPC driver implementation.
 
 2006-12-11	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
@@ -209,7 +256,7 @@
 
 2006-11-13	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
-	* Embedded lib765 (heavyly hacked).
+	* Embedded lib765 (heavily hacked).
 	* FDC/FDD support improvements.
 	* FDC/FDD rewrite in progress.
 	* Some minor corrections.
@@ -330,7 +377,7 @@
 2001-06-13	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
 	* Improved gate_array and crtc support.
-	* Removed FAST_GFX conditionnal compilation; dynamic configuration.
+	* Removed FAST_GFX conditional compilation; dynamic configuration.
 
 2001-06-12	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
@@ -355,5 +402,5 @@
 	* No support of AY-3-8910.
 	* Very partial support of FDC-765.
 	* No support of hardware scrolling and hardware graphics effects.
-	* Little bug in the last character line when CRTC address changes
+	* Little bug in the last character line when CRTC address changes.
 	* Lots of bugs.

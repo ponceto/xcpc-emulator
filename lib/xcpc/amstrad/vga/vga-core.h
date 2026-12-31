@@ -44,19 +44,49 @@ struct Colormap
 }
 
 // ---------------------------------------------------------------------------
-// vga::Scanline
+// vga::Cell
 // ---------------------------------------------------------------------------
 
 namespace vga {
 
-struct Scanline
+struct Cell
 {
-    uint8_t mode;
-    struct {
-        uint8_t  ink;
-        uint32_t pixel0;
-        uint32_t pixel1;
-    } color[17];
+    uint8_t byte0;
+    uint8_t byte1;
+    uint8_t flags;
+};
+
+}
+
+// ---------------------------------------------------------------------------
+// vga::InkEvent
+// ---------------------------------------------------------------------------
+
+namespace vga {
+
+struct InkEvent
+{
+    uint16_t y;
+    uint8_t  x;
+    uint8_t  pen;
+    uint8_t  ink;
+};
+
+}
+
+// ---------------------------------------------------------------------------
+// vga::Frame
+// ---------------------------------------------------------------------------
+
+namespace vga {
+
+struct Frame
+{
+    uint16_t height;
+    uint16_t events;
+    uint8_t  ink[17];
+    InkEvent event[8192];
+    Cell     cell[384][64];
 };
 
 }
@@ -72,16 +102,24 @@ struct State
     uint8_t  pen;
     uint8_t  ink[17];
     uint8_t  rmr;
+    uint8_t  mode;
     uint8_t  r52;
     uint8_t  r02;
-    uint16_t frame_x;
-    uint16_t frame_y;
+    uint8_t  hsync;
+    uint8_t  hsync_count;
+    uint8_t  hsync_blank;
+    uint8_t  vsync_delay;
+    uint8_t  vsync_count;
+    uint16_t beam_x;
+    uint16_t beam_y;
+    int16_t  beam_phase;
+    uint8_t  frame_id;
     uint8_t  mode0[256];
     uint8_t  mode1[256];
     uint8_t  mode2[256];
     uint8_t  mode3[256];
     Colormap colormap;
-    Scanline scanline[576];
+    Frame    frame[2];
 };
 
 }
@@ -121,10 +159,24 @@ public: // public interface
 
     auto assert_vsync(uint8_t hsync) -> void;
 
+    auto assert_cell(const uint8_t enabled, const uint8_t byte0, const uint8_t byte1) -> void;
+
+    auto clear_frames() -> void;
+
     auto operator->() -> State*
     {
         return &_state;
     }
+
+public: // public types
+    static constexpr int     FRAME_LINES  =  384;
+    static constexpr int     FRAME_CELLS  =   64;
+    static constexpr int     FRAME_EVENTS = 8192;
+    static constexpr uint8_t CELL_MODE    = 0x03;
+    static constexpr uint8_t CELL_DISPLAY = 0x04;
+    static constexpr uint8_t CELL_BLANK   = 0x08;
+    static constexpr uint8_t PEN_BORDER   = 0x10;
+    static constexpr uint8_t INK_BLACK    = 0x14;
 
 protected: // protected data
     Interface& _interface;

@@ -318,7 +318,7 @@ constexpr char libxcpc_license[] = ""
     ""                                                                                   "\n"
     "----------------------------------------------------------------------------------" "\n"
     ""                                                                                   "\n"
-    "miniaudio v0.11.25, a single file audio playback and capture library written in C." "\n"
+    "miniaudio v0.11.26, a single file audio playback and capture library written in C." "\n"
     ""                                                                                   "\n"
     "Copyright 2025 David Reid"                                                          "\n"
     ""                                                                                   "\n"
@@ -1324,7 +1324,11 @@ struct MiniAudioConfigTraits final
             const char* value = ::getenv("XCPC_AUDIO_CHANNELS");
 
             if(value != nullptr) {
-                return ::atoi(value);
+                const uint32_t channels = ::atoi(value);
+                if(channels <= MA_MAX_CHANNELS) {
+                    return channels;
+                }
+                ::xcpc_log_alert("unsupported channel count (%s)", value);
             }
             return default_value;
         };

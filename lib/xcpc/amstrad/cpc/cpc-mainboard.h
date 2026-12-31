@@ -174,6 +174,7 @@ public: // public types
     static constexpr uint32_t FLAG_RESET  = 0x01;
     static constexpr uint32_t FLAG_PAUSE  = 0x02;
     static constexpr uint32_t SND_BUFSIZE = 16384;
+    static constexpr uint32_t SND_LATENCY = 40; /* in ms */
 
     struct Setup
     {
@@ -215,10 +216,17 @@ public: // public types
         uint32_t cpc_ticks;   /* cpc ticks                 */
         uint32_t cpu_clock;   /* cpu clock                 */
         uint32_t cpu_ticks;   /* cpu ticks                 */
+        uint32_t cpu_bus_pos; /* cpu bus position          */
+        uint32_t cpu_bus_ref; /* cpu bus reference         */
+        uint32_t cpu_out_cnt; /* cpu output countdown      */
+        uint16_t cpu_out_prt; /* cpu output port           */
+        uint8_t  cpu_out_val; /* cpu output value          */
         uint32_t vdc_clock;   /* vdc clock                 */
         uint32_t vdc_ticks;   /* vdc ticks                 */
         uint32_t psg_clock;   /* psg clock                 */
         uint32_t psg_ticks;   /* psg ticks                 */
+        uint32_t fdc_clock;   /* fdc clock                 */
+        uint32_t fdc_ticks;   /* fdc ticks                 */
         uint32_t snd_clock;   /* snd clock                 */
         uint32_t snd_ticks;   /* snd ticks                 */
         uint8_t  vdc_hsync;   /* display hsync signal      */
@@ -257,6 +265,8 @@ public: // public types
         float    acc1;
         float    acc2;
         uint32_t acc_count;
+        uint32_t lat_level;
+        uint32_t lat_count;
     };
 
     struct Video
@@ -272,6 +282,9 @@ private: // private interface
     auto load_expansion(const std::string& filename, const int index) -> void;
     auto load_cpc(sna::Snapshot& snapshot) -> void;
     auto save_cpc(sna::Snapshot& snapshot) -> void;
+
+    auto write_output(uint16_t port, uint8_t data) -> void;
+    auto flush_output() -> void;
 
     auto update_vga() -> void;
     auto update_pal() -> void;
@@ -291,6 +304,7 @@ private: // cpu interface
     virtual auto cpu_iorq_m1(cpu::Instance& instance, uint16_t port, uint8_t data) -> uint8_t override final;
     virtual auto cpu_iorq_rd(cpu::Instance& instance, uint16_t port, uint8_t data) -> uint8_t override final;
     virtual auto cpu_iorq_wr(cpu::Instance& instance, uint16_t port, uint8_t data) -> uint8_t override final;
+    virtual auto cpu_advance_bus(cpu::Instance& instance, uint32_t t_states) -> void override final;
 
 private: // vga interface
     virtual auto vga_raise_nmi(vga::Instance& instance, uint8_t value) -> uint8_t override final;

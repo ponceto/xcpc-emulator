@@ -104,9 +104,9 @@ struct VideoSettings
     float       u_curvature   = 0.10f;
     float       u_corner      = 0.15f;
     float       u_dotline     = 0.30f;
-    float       u_dotmask     = 0.10f;
-    float       u_vignetting  = 1.00f;
-    float       u_brightness  = 1.30f;
+    float       u_dotmask     = 0.50f;
+    float       u_vignetting  = 0.60f;
+    float       u_brightness  = 1.05f;
 };
 
 }
@@ -160,7 +160,9 @@ public: // public interface
 
     virtual ~Environ() = default;
 
-    static auto setenv(const std::string& variable, const std::string& value) -> void;
+    static auto get(const std::string& variable, const std::string& default_value) -> std::string;
+
+    static auto set(const std::string& variable, const std::string& value) -> void;
 };
 
 }
@@ -406,6 +408,8 @@ public: // public signals
     virtual auto on_joystick_emulation_enable() -> void = 0;
 
     virtual auto on_joystick_emulation_disable() -> void = 0;
+
+    virtual auto on_joystick_emulation_toggle() -> void = 0;
 
     virtual auto on_help() -> void = 0;
 
