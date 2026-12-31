@@ -17,10 +17,22 @@
 #
 
 # ----------------------------------------------------------------------------
-# settings
+# no debug
 # ----------------------------------------------------------------------------
 
-arg_packages="
+set +x
+
+# ----------------------------------------------------------------------------
+# some useful variables
+# ----------------------------------------------------------------------------
+
+apt_update='yes'
+apt_dist_upgrade='yes'
+apt_install_packages='yes'
+apt_autoremove='yes'
+apt_clean='yes'
+
+apt_packages="
 build-essential
 devscripts
 debhelper
@@ -47,18 +59,18 @@ wget
 
 case "${1:-default}" in
     gtk3)
-        arg_packages="${arg_packages} libgtk-3-dev"
+        apt_packages="${apt_packages} libgtk-3-dev"
         ;;
     gtk4)
-        arg_packages="${arg_packages} libgtk-4-dev"
+        apt_packages="${apt_packages} libgtk-4-dev"
         ;;
     *)
-        arg_packages="${arg_packages} libgtk-3-dev"
+        apt_packages="${apt_packages} libgtk-3-dev"
         ;;
 esac
 
 # ----------------------------------------------------------------------------
-# enable/disable debug mode
+# debug
 # ----------------------------------------------------------------------------
 
 set -x
@@ -74,31 +86,46 @@ export DEBIAN_PRIORITY="critical"
 # update the package manager
 # ----------------------------------------------------------------------------
 
-apt-get update                                                       || exit 1
+if [ "${apt_update:-no}" = 'yes' ]
+then
+    apt-get update                                                   || exit 1
+fi
 
 # ----------------------------------------------------------------------------
 # upgrade the whole system
 # ----------------------------------------------------------------------------
 
-apt-get dist-upgrade -y                                              || exit 1
+if [ "${apt_dist_upgrade:-no}" = 'yes' ]
+then
+    apt-get dist-upgrade -y                                          || exit 1
+fi
 
 # ----------------------------------------------------------------------------
 # install the dependencies
 # ----------------------------------------------------------------------------
 
-apt-get install -y ${arg_packages}                                   || exit 1
+if [ "${apt_install_packages:-no}" = 'yes' ]
+then
+    apt-get install -y ${apt_packages}                               || exit 1
+fi
 
 # ----------------------------------------------------------------------------
 # remove packages that are no longer needed
 # ----------------------------------------------------------------------------
 
-apt-get autoremove --purge -y                                        || exit 1
+if [ "${apt_autoremove:-no}" = 'yes' ]
+then
+    apt-get autoremove --purge -y                                    || exit 1
+fi
 
 # ----------------------------------------------------------------------------
 # clean the local repository
 # ----------------------------------------------------------------------------
 
-apt-get clean                                                        || exit 1
+if [ "${apt_clean:-no}" = 'yes' ]
+then
+    apt-get clean                                                    || exit 1
+fi
 
 # ----------------------------------------------------------------------------
 # End-Of-File
