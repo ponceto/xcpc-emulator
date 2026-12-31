@@ -166,6 +166,7 @@ struct StateTraits final
         state.core.vac          = 0;
         state.core.hsc          = 0;
         state.core.vsc          = 0;
+        state.core.vde          = 1;
         state.core.hsync_signal = 0;
         state.core.vsync_signal = 0;
         state.core.mar          = 0;
@@ -212,7 +213,7 @@ auto Instance::clock() -> void
     uint8_t const horizontal_sync_signal   = (_state.core.hsync_signal != 0                 );
     uint8_t const vertical_total           = (_state.regs.named.vertical_total           + 1);
     uint8_t const vertical_total_adjust    = (_state.regs.named.vertical_total_adjust    + 0);
-//  uint8_t const vertical_displayed       = (_state.regs.named.vertical_displayed       + 0);
+    uint8_t const vertical_displayed       = (_state.regs.named.vertical_displayed       + 0);
     uint8_t const vertical_sync_position   = (_state.regs.named.vertical_sync_position   + 0);
     uint8_t const vertical_sync_width      = (((_state.regs.named.sync_width >> 4) & 0x0f)  );
     uint8_t const vertical_sync_signal     = (_state.core.vsync_signal != 0                 );
@@ -285,6 +286,9 @@ auto Instance::clock() -> void
         else {
             _state.core.vcc &= 0x7f;
         }
+        if(_state.core.vcc == 0) {
+            _state.core.vde = 1;
+        }
         if((_state.core.vcc == vertical_sync_position) && (_state.core.vsync_signal == 0)) {
             _state.core.vsc = 0;
             _state.core.vsync_signal  = 1;
@@ -292,6 +296,9 @@ auto Instance::clock() -> void
     }
     if(process_slc != 0) {
         _state.core.mal = _state.core.mar;
+    }
+    if(_state.core.vcc == vertical_displayed) {
+        _state.core.vde = 0;
     }
     /* hsync handler */ {
         if(_state.core.hsync_signal != horizontal_sync_signal) {

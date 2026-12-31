@@ -85,6 +85,7 @@ struct State
         uint8_t  vac; /* vertical adjust counter */
         uint8_t  hsc; /* horizontal sync counter */
         uint8_t  vsc; /* vertical sync counter   */
+        uint8_t  vde; /* vertical display enable */
         uint8_t  hsync_signal;
         uint8_t  vsync_signal;
         uint16_t mar; /* memory address of row   */

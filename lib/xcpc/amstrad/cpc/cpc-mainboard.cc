@@ -665,11 +665,10 @@ auto Mainboard::clock() -> void
         auto& vdc(*_vdc);
         auto& vga(*_vga);
         const uint8_t hcc = vdc->core.hcc;
-        const uint8_t vcc = vdc->core.vcc;
+        const uint8_t vde = vdc->core.vde;
         const uint8_t hd  = vdc->regs.named.horizontal_displayed;
-        const uint8_t vd  = vdc->regs.named.vertical_displayed;
 
-        if((hcc < hd) && (vcc < vd)) {
+        if((hcc < hd) && (vde != 0)) {
             const uint16_t       ma   = ((vdc->core.mal + hcc) & 0x3fff);
             const uint16_t       addr = ((ma & 0x3000) << 2) | ((vdc->core.slc & 0x0007) << 11) | ((ma & 0x03ff) << 1);
             const uint16_t       bank = ((addr >> 14) & 0x0003);
