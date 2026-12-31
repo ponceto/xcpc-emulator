@@ -3,6 +3,7 @@
 	* Display rendering rewritten, accurate to the microsecond (mid-line ink, border and CRTC changes).
 	* Z80 undocumented behaviour fixed.
 	* Gate Array wait states improved.
+	* RAM configuration decoding fixed on the CPC 6128 (unused bits ignored as on the real hardware).
 	* PSG emulation fixed for digitized voices.
 	* PPI and PSG data bus emulation fixed (jerky moves in Prehistorik).
 	* Audio latency reduced (sound delayed after a stall of the emulation).
