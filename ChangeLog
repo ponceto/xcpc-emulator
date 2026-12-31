@@ -3,11 +3,14 @@
 	* Display rendering rewritten, accurate to the microsecond (mid-line ink, border and CRTC changes).
 	* Z80 undocumented behaviour fixed.
 	* Gate Array wait states improved.
+	* Z80 instructions timing fixed (PUSH, RST, RET cc, DJNZ, block I/O; drifting picture in Pinball Dreams).
 	* RAM configuration decoding fixed on the CPC 6128 (unused bits ignored as on the real hardware).
 	* PSG emulation fixed for digitized voices.
 	* PPI and PSG data bus emulation fixed (jerky moves in Prehistorik).
 	* Audio latency reduced (sound delayed after a stall of the emulation).
 	* CRTC vertical counter fixed (rolling title screen in Xyphoes Fantasy).
+	* CRTC vertical display enable fixed (garbage in Pinball Dreams, missing menu line in Xyphoes Fantasy).
+	* Monitor horizontal synchronization fixed (shaking pictures in Pinball Dreams).
 	* FDC emulation fixed (end of cylinder status).
 	* FDC status fixed when a sector is not found (endless loop in the Discology 5 editor).
 	* FDC read ID delay and unformatted tracks fixed (reboot in the Discology 5 editor).
