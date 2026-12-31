@@ -2092,7 +2092,7 @@ auto Mainboard::update_vga() -> void
 auto Mainboard::update_pal() -> void
 {
     if(_setup.memory_size >= XCPC_MEMORY_SIZE_128K) {
-        switch(_state.ram_conf & 0x3f) {
+        switch(_state.ram_conf & 0x07) {
             case 0x00:
                 {
                     _state.pal_rd[0] = _state.pal_wr[0] = (*_ram[0])->data;
