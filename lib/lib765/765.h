@@ -188,9 +188,10 @@ void	 fdl_settype(FDRV_PTR fd, const char *s);
 /* Set the LIBDSK compression type. NULL for automatic */
 const char *   fdl_getcomp(FDRV_PTR fd);		
 void	 fdl_setcomp(FDRV_PTR fd, const char *s);
+#endif
+
 /* [xcpc] Number of sectors of the current track, 0 if there is none */
 int	 fdl_getsectors(FDRV_PTR fd, int head);
-#endif
 
 
 
@@ -278,7 +279,8 @@ fdc_byte fdc_read_ctrl (FDC_PTR self);
 void fdc_set_terminal_count(FDC_PTR self, fdc_byte value);
 /* Start/stop drive motors. Bit 0 corresponds to drive 1's motor, etc. */
 void fdc_set_motor(FDC_PTR self, fdc_byte running);
-/* Call this once every cycle round the emulator's main loop */
+/* Call this once every cycle round the emulator's main loop
+ * [xcpc] once every microsecond, for the delay of READ ID */
 void fdc_tick(FDC_PTR self);
 /* Write to the Digital Output Register. Write -1 to disable DOR emulation */
 void fdc_write_dor(FDC_PTR self, int value);

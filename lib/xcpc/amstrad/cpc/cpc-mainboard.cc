@@ -107,6 +107,8 @@ struct Traits
         state.vdc_ticks   = 0;
         state.psg_clock   = 1000000;
         state.psg_ticks   = 0;
+        state.fdc_clock   = 1000000;
+        state.fdc_ticks   = 0;
         state.snd_clock   = 44100;
         state.snd_ticks   = 0;
         state.vdc_hsync   = 0; /* no hsync      */
@@ -239,6 +241,8 @@ struct Traits
         state.vdc_ticks   &= 0;
         state.psg_clock   |= 0;
         state.psg_ticks   &= 0;
+        state.fdc_clock   |= 0;
+        state.fdc_ticks   &= 0;
         state.snd_clock   |= 0;
         state.snd_ticks   &= 0;
         state.vdc_hsync   &= 0;
@@ -701,6 +705,14 @@ auto Mainboard::clock() -> void
         }
     };
 
+    auto clock_fdc = [&]() -> void
+    {
+        if((_state.fdc_ticks += _state.fdc_clock) >= _state.cpc_clock) {
+            _state.fdc_ticks -= _state.cpc_clock;
+            _fdc->clock();
+        }
+    };
+
     auto clock_snd = [&]() -> void
     {
         if((_state.snd_ticks += _state.snd_clock) >= _state.cpc_clock) {
@@ -731,6 +743,7 @@ auto Mainboard::clock() -> void
             clock_vdc();
             clock_cpu();
             clock_psg();
+            clock_fdc();
             clock_snd();
         }
         _state.cpc_ticks -= _state.cpc_clock;

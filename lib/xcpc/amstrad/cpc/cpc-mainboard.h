@@ -222,6 +222,8 @@ public: // public types
         uint32_t vdc_ticks;   /* vdc ticks                 */
         uint32_t psg_clock;   /* psg clock                 */
         uint32_t psg_ticks;   /* psg ticks                 */
+        uint32_t fdc_clock;   /* fdc clock                 */
+        uint32_t fdc_ticks;   /* fdc ticks                 */
         uint32_t snd_clock;   /* snd clock                 */
         uint32_t snd_ticks;   /* snd ticks                 */
         uint8_t  vdc_hsync;   /* display hsync signal      */

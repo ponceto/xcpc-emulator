@@ -306,6 +306,15 @@ static dsk_err_t load_track_header(CPCEMU_DSK_DRIVER *self,
 
 	track = lookup_track(self, geom, cylinder, head);
 	if (track < 0) return DSK_ERR_SEEKFAIL;	   /* Bad track */
+	/* [xcpc] An unformatted track of an extended DSK has a null size: do
+	 * not read the header of the next one */
+	if (!memcmp(self->cpc_dskhead, "EXTENDED", 8))
+	{
+		int trkno = cylinder;
+		if (self->cpc_dskhead[0x31] > 1) trkno *= 2;
+		trkno += head;
+		if (self->cpc_dskhead[0x34 + trkno] == 0) return DSK_ERR_NOADDR;
+	}
 	fseek(self->cpc_fp, track, SEEK_SET);
 	if (fread(self->cpc_trkhead, 1, 256, self->cpc_fp) < 256)
 		return DSK_ERR_NOADDR;			  /* Missing address mark */

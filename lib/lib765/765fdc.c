@@ -55,6 +55,13 @@ static int bytes_in_cmd[32] = { 1,  /* 0 = none */
                                 1   /* 31 = none */
                               };
 
+/* [xcpc] Rotation of the disc, in us: one revolution at 300 rpm, end of the
+ * first sector ID after the index hole, and room shared by the sectors (the
+ * revolution without the gaps before the first and after the last one) */
+#define DISC_REVOLUTION 200000
+#define DISC_FIRST_ID   5400
+#define DISC_SECTORS    188200
+
 /**********************************************************************
  *                        FDC IMPLEMENTATION                          *
  **********************************************************************/
@@ -79,6 +86,7 @@ static void fdc_part_reset(FDC_765 *self)
 	self->fdc_exec_pos       = 0;
 	self->fdc_result_len     = 0;
 	self->fdc_result_pos     = 0;
+	self->fdc_id_countdown   = 0;
 	memset(self->fdc_cmd_buf,   0, sizeof(self->fdc_cmd_buf));
 	memset(self->fdc_exec_buf,  0, sizeof(self->fdc_exec_buf));
 	memset(self->fdc_result_buf,0, sizeof(self->fdc_result_buf));
@@ -99,6 +107,7 @@ void fdc_reset(FDC_765 *self)
 	self->fdc_terminal_count = 0;
 	self->fdc_isr            = NULL;
 	self->fdc_isr_countdown  = 0L;
+	self->fdc_rotation       = 0;
 	self->fdc_dor		 = -1;	/* Not using the DOR at all */
 	memset(self->fdc_drive,     0, sizeof(self->fdc_drive));
 	fdc_part_reset(self);
@@ -156,8 +165,14 @@ static void fdc_xlt_error(FDC_765 *self, fd_err_t error)
 				  self->fdc_st0 |= 0x40;
 				  self->fdc_st2 |= 0x02; break;
                 case FD_E_NOADDR: self->fdc_st0 |= 0x40;
-				  /* [xcpc] sector ID not found: ST1 ND, not ST2 MD */
-                                  self->fdc_st1 |= 0x04; break;
+				  /* [xcpc] sector ID not found: ST1 ND, or ST1 MA
+				   * if the track has no sector, not ST2 MD */
+				  if (fdl_getsectors(self->fdc_dor_drive[self->fdc_curunit],
+					self->fdc_curhead))
+					self->fdc_st1 |= 0x04;
+				  else	self->fdc_st1 |= 0x01;
+				  /* [xcpc] the search ends at the index hole */
+				  self->fdc_rotation = 0; break;
                 case FD_E_NODATA: self->fdc_st0 |= 0x40;
                                   self->fdc_st1 |= 0x04; break;
 		case FD_E_DATAERR:
@@ -603,6 +618,22 @@ static void fdc_sense_int(FDC_765 *self)
 }
 
 
+/* [xcpc] Time until the results of READ ID, in us: the next sector ID passes
+ * under the head, or the index hole is seen twice if the track has none */
+static int fdc_id_delay(FDC_765 *self, FLOPPY_DRIVE *fd)
+{
+	int count = fdl_getsectors(fd, self->fdc_curhead);
+	int n, when;
+
+	for (n = 0; n < count; n++)
+	{
+		when = DISC_FIRST_ID + (n * DISC_SECTORS) / count;
+		if (when > self->fdc_rotation) return when - self->fdc_rotation;
+	}
+	when = (count ? DISC_FIRST_ID : DISC_REVOLUTION);
+	return DISC_REVOLUTION + when - self->fdc_rotation;
+}
+
 /* READ SECTOR ID */
 static void fdc_read_id(FDC_765 *self)
 {
@@ -632,9 +663,10 @@ static void fdc_read_id(FDC_765 *self)
 		}	
 		if (ret == FD_E_NOADDR) 
 		{
-			self->fdc_st2 |= 1;
+			self->fdc_st1 |= 1;	/* [xcpc] ST1 MA, not ST2 MD */
 			self->fdc_st0 |= 0x40;
 		}
+		self->fdc_id_countdown = fdc_id_delay(self, fd);
 	}
 	fdc_results_7(self);
 	fdc_result_interrupt(self);
@@ -772,6 +804,8 @@ static void fdc_execute(FDC_765 *self)
 	   different drive. */
 	fdc_dorcheck(self);
 
+	self->fdc_id_countdown = 0;	/* [xcpc] */
+
 	/* Reset "seek finished" flag */
 	self->fdc_st0 &= 0xBF;	 
 	switch(self->fdc_cmd_buf[0] & 0x1F)
@@ -888,6 +922,8 @@ fdc_byte fdc_read_data (FDC_765 *self)
 {
 	fdc_dprintf(5, "FDC: Read main data register, value = ");
 
+	self->fdc_id_countdown = 0;	/* [xcpc] */
+
 	fdc_clear_pending_interrupt(self);
        	if (self->fdc_mainstat & 0x80) /* Ready to output data */
 	{
@@ -932,6 +968,7 @@ fdc_byte fdc_read_data (FDC_765 *self)
 fdc_byte fdc_read_ctrl (FDC_765 *self)
 {
 	fdc_dprintf(5, "FDC: Read main status: %02x\n", self->fdc_mainstat);
+	if (self->fdc_id_countdown) return 0x10;	/* [xcpc] busy */
 	return self->fdc_mainstat;
 }
 
@@ -997,6 +1034,7 @@ void fdc_set_motor(FDC_765 *self, fdc_byte running)
 	{
 		fdc_dprintf(5, "FDC: Motor stopped during command.\n");
 		self->fdc_st0 |= 0xC0;
+		self->fdc_id_countdown = 0;	/* [xcpc] */
 		fdc_end_execution_phase(self);	
 	}
 }
@@ -1006,6 +1044,10 @@ void fdc_set_motor(FDC_765 *self, fdc_byte running)
  * the FDC has something to say. */
 void fdc_tick(FDC_765 *self)
 {
+	/* [xcpc] The disc turns, the results of READ ID come closer */
+	if (++self->fdc_rotation >= DISC_REVOLUTION) self->fdc_rotation = 0;
+	if (self->fdc_id_countdown) --self->fdc_id_countdown;
+
 	if (!self->fdc_isr_countdown) return;
 	--self->fdc_isr_countdown;
 	if (!self->fdc_isr_countdown && self->fdc_isr)

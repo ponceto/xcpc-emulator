@@ -169,6 +169,8 @@ typedef struct fdc_765
 
 	int fdc_terminal_count;	/* Set to abort a transfer */	
 	int fdc_isr_countdown;	/* Countdown to interrupt */
+	int fdc_rotation;	/* [xcpc] Time since the index hole, in us */
+	int fdc_id_countdown;	/* [xcpc] Countdown to the READ ID results */
 
 	int fdc_dor;		/* Are we using that horrible kludge, the
 				 * Digital Output Register, rather than
