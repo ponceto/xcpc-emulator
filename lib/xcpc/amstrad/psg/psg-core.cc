@@ -137,10 +137,10 @@ struct StateTraits final
             value &= 0;
         }
         for(auto& value : state.has_sound) {
-            value &= 0;
+            value |= 1;
         }
         for(auto& value : state.has_noise) {
-            value &= 0;
+            value |= 1;
         }
         for(auto& value : state.dir_port) {
             value &= 0;
@@ -293,7 +293,7 @@ struct NoiseTraits final
 
     static inline auto clock(Noise& noise) -> void
     {
-        if(++noise.counter >= noise.period) {
+        if(++noise.counter >= (noise.period > 2 ? noise.period : 2)) {
             noise.counter &= 0;
             const uint32_t lfsr = noise.shift;
             const uint32_t bit0 = (lfsr << 16);
@@ -301,7 +301,7 @@ struct NoiseTraits final
             const uint32_t msw  = (~(bit0 ^ bit3) & 0x10000);
             const uint32_t lsw  = ((lfsr >> 1) & 0x0ffff);
             noise.shift = (msw | lsw);
-            noise.phase = (lfsr & 1);
+            noise.phase = (noise.shift & 1);
         }
     }
 
@@ -312,8 +312,8 @@ struct NoiseTraits final
 
     static inline auto set_fine_tune(Noise& sound, const uint8_t value) -> uint8_t
     {
-        constexpr uint16_t mask = 0xff00;
-        const     uint16_t data = static_cast<uint16_t>(value) << 0;
+        constexpr uint16_t mask = 0xfe00;
+        const     uint16_t data = static_cast<uint16_t>(value) << 1;
 
         sound.period = ((sound.period & mask) | data);
 
@@ -327,8 +327,8 @@ struct NoiseTraits final
 
     static inline auto set_coarse_tune(Noise& sound, const uint8_t value) -> uint8_t
     {
-        constexpr uint16_t mask = 0x00ff;
-        const     uint16_t data = static_cast<uint16_t>(value) << 8;
+        constexpr uint16_t mask = 0x01fe;
+        const     uint16_t data = static_cast<uint16_t>(value) << 9;
 
         sound.period = ((sound.period & mask) | data);
 
@@ -353,7 +353,7 @@ struct EnvelopeTraits final
         envelope.period    &= 0;
         envelope.shape     &= 0;
         envelope.phase     &= 0;
-        envelope.amplitude &= 0;
+        envelope.amplitude |= 0x1f;
     }
 
     static inline auto clock(Envelope& envelope) -> void
@@ -362,15 +362,31 @@ struct EnvelopeTraits final
             envelope.counter &= 0;
             switch(cycles[envelope.shape][envelope.phase]) {
                 case RAMP_UP:
-                    envelope.amplitude = ((envelope.amplitude + 1) & 0x1f);
                     if(envelope.amplitude == 0x1f) {
-                        envelope.phase ^= 1;
+                        const uint8_t cycle = cycles[envelope.shape][envelope.phase ^= 1];
+                        if((cycle == RAMP_DOWN) || (cycle == HOLD_UP)) {
+                            envelope.amplitude = 0x1f;
+                        }
+                        else {
+                            envelope.amplitude = 0x00;
+                        }
+                    }
+                    else {
+                        envelope.amplitude = ((envelope.amplitude + 1) & 0x1f);
                     }
                     break;
                 case RAMP_DOWN:
-                    envelope.amplitude = ((envelope.amplitude - 1) & 0x1f);
                     if(envelope.amplitude == 0x00) {
-                        envelope.phase ^= 1;
+                        const uint8_t cycle = cycles[envelope.shape][envelope.phase ^= 1];
+                        if((cycle == RAMP_DOWN) || (cycle == HOLD_UP)) {
+                            envelope.amplitude = 0x1f;
+                        }
+                        else {
+                            envelope.amplitude = 0x00;
+                        }
+                    }
+                    else {
+                        envelope.amplitude = ((envelope.amplitude - 1) & 0x1f);
                     }
                     break;
                 case HOLD_UP:
@@ -422,6 +438,7 @@ struct EnvelopeTraits final
 
     static inline auto set_shape(Envelope& envelope, const uint8_t value) -> uint8_t
     {
+        envelope.counter   = 0;
         envelope.shape     = value;
         envelope.phase     = 0;
         envelope.amplitude = ((envelope.shape & 0x04) == 0 ? 0x1f : 0x00);
@@ -490,7 +507,7 @@ auto Instance::clock() -> void
 {
     auto fixup = [&](Sound& lhs, Sound& rhs) -> void
     {
-        if((lhs.period == rhs.period) && (lhs.counter != rhs.counter)) {
+        if((lhs.period == rhs.period) && ((lhs.counter != rhs.counter) || (lhs.phase != rhs.phase))) {
             rhs.counter = lhs.counter;
             rhs.phase   = lhs.phase;
         }
