@@ -21,7 +21,7 @@ Here is a non-exhaustive list of supported features:
   - Joystick support (up to two hardware joysticks).
   - CPU: full support of the Z80 with documented and undocumented instructions.
   - VGA: full support of the Video Gate Array 40007/40008/40010.
-  - VDC: full support of the CRTC 6845.
+  - VDC: full support of the CRTC 6845 (type 1, UM6845R).
   - PPI: full support of the PPI 8255.
   - PSG: full support of the AY-3-8912.
   - FDC: full support of the FDC 765A.

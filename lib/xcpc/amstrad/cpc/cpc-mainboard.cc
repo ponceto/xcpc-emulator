@@ -106,6 +106,7 @@ struct Traits
         state.cpu_out_cnt = 0;
         state.cpu_out_prt = 0;
         state.cpu_out_val = 0;
+        state.cpu_int_cnt = 0;
         state.vdc_clock   = 1000000;
         state.vdc_ticks   = 0;
         state.psg_clock   = 1000000;
@@ -243,6 +244,7 @@ struct Traits
         state.cpu_out_cnt &= 0;
         state.cpu_out_prt &= 0;
         state.cpu_out_val &= 0;
+        state.cpu_int_cnt &= 0;
         state.vdc_clock   |= 0;
         state.vdc_ticks   &= 0;
         state.psg_clock   |= 0;
@@ -666,6 +668,9 @@ auto Mainboard::clock() -> void
                 write_output(_state.cpu_out_prt, _state.cpu_out_val);
             }
             _cpu->clock();
+            if((_state.cpu_int_cnt != 0) && (--_state.cpu_int_cnt == 0)) {
+                _cpu->pulse_int();
+            }
         }
     };
 
@@ -676,8 +681,9 @@ auto Mainboard::clock() -> void
         const uint8_t hcc = vdc->core.hcc;
         const uint8_t vde = vdc->core.vde;
         const uint8_t hd  = vdc->regs.named.horizontal_displayed;
+        const uint8_t vd  = vdc->regs.named.vertical_displayed;
 
-        if((hcc < hd) && (vde != 0)) {
+        if((hcc < hd) && (vd != 0) && (vde != 0)) {
             const uint16_t       ma   = ((vdc->core.mal + hcc) & 0x3fff);
             const uint16_t       addr = ((ma & 0x3000) << 2) | ((vdc->core.slc & 0x0007) << 11) | ((ma & 0x03ff) << 1);
             const uint16_t       bank = ((addr >> 14) & 0x0003);
@@ -2054,6 +2060,7 @@ auto Mainboard::save_cpc(sna::Snapshot& snapshot) -> void
     auto save_all = [&]() -> void
     {
         flush_output();
+        flush_interrupt();
         save_cpu();
         save_vga();
         save_vdc();
@@ -2177,6 +2184,14 @@ auto Mainboard::flush_output() -> void
     if(_state.cpu_out_cnt != 0) {
         _state.cpu_out_cnt = 0;
         write_output(_state.cpu_out_prt, _state.cpu_out_val);
+    }
+}
+
+auto Mainboard::flush_interrupt() -> void
+{
+    if(_state.cpu_int_cnt != 0) {
+        _state.cpu_int_cnt = 0;
+        _cpu->pulse_int();
     }
 }
 
@@ -2942,7 +2957,7 @@ auto Mainboard::cpu_iorq_rd(cpu::Instance& instance, uint16_t port, uint8_t data
                     break;
                 case 2: /* [-0----10xxxxxxxx] [0xbexx] */
                     {
-                        data = vdc.get_index(data);
+                        data = vdc.get_status();
                     }
                     break;
                 case 3: /* [-0----11xxxxxxxx] [0xbfxx] */
@@ -3052,7 +3067,7 @@ auto Mainboard::vga_raise_nmi(vga::Instance& instance, uint8_t value) -> uint8_t
 
 auto Mainboard::vga_raise_int(vga::Instance& instance, uint8_t value) -> uint8_t
 {
-    _cpu->pulse_int();
+    _state.cpu_int_cnt = INT_LATENCY;
 
     return value;
 }

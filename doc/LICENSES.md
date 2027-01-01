@@ -44,6 +44,12 @@ and cannot be distributed in this package. You can download and/or use
 ROM and DISK images at your own risk and responsibility.
 ```
 
+### CRTC DOCUMENTATION
+
+Technical information sourced from the "Amstrad CPC CRTC Compendium" by Longshot (CC BY-NC-ND).
+
+  - https://shaker.logonsystem.eu/
+
 ### MINIAUDIO
 
 miniaudio v0.11.26, a single file audio playback and capture library written in C.

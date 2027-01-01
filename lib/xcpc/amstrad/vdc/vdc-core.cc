@@ -13,6 +13,9 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ * Technical information sourced from the "Amstrad CPC CRTC Compendium"
+ * by Longshot (CC BY-NC-ND).
  */
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -67,7 +70,8 @@ struct BasicTraits
     static constexpr uint8_t REG_READABLE             = 0x01;
     static constexpr uint8_t NOT_WRITABLE             = 0x00;
     static constexpr uint8_t REG_WRITABLE             = 0x02;
-
+    static constexpr uint8_t STATUS_VBLANK            = 0x20;
+    static constexpr uint8_t INTERLACE_VIDEO          = 0x03;
 };
 
 }
@@ -165,9 +169,14 @@ struct StateTraits final
         state.core.vcc          = 0;
         state.core.slc          = 0;
         state.core.vac          = 0;
+        state.core.vae          = 0;
         state.core.hsc          = 0;
         state.core.vsc          = 0;
         state.core.vde          = 1;
+        state.core.vsm          = 0;
+        state.core.sae          = 1;
+        state.core.fpe          = 0;
+        state.core.fpb          = 0;
         state.core.hsync_signal = 0;
         state.core.vsync_signal = 0;
         state.core.mar          = 0;
@@ -212,17 +221,16 @@ auto Instance::clock() -> void
     uint8_t const horizontal_sync_position = (_state.regs.named.horizontal_sync_position + 0);
     uint8_t const horizontal_sync_width    = (((_state.regs.named.sync_width >> 0) & 0x0f)  );
     uint8_t const horizontal_sync_signal   = (_state.core.hsync_signal != 0                 );
-    uint8_t const vertical_total           = (_state.regs.named.vertical_total           + 1);
+    uint8_t const vertical_total           = (_state.regs.named.vertical_total           + 0);
     uint8_t const vertical_total_adjust    = (_state.regs.named.vertical_total_adjust    + 0);
     uint8_t const vertical_displayed       = (_state.regs.named.vertical_displayed       + 0);
     uint8_t const vertical_sync_position   = (_state.regs.named.vertical_sync_position   + 0);
-    uint8_t const vertical_sync_width      = (((_state.regs.named.sync_width >> 4) & 0x0f)  );
     uint8_t const vertical_sync_signal     = (_state.core.vsync_signal != 0                 );
     uint8_t const maximum_scanline_address = (_state.regs.named.maximum_scanline_address + 0);
-    uint8_t const scanline_total           = (_state.regs.named.maximum_scanline_address + 1);
     uint8_t       process_hcc              = 1;
-    uint8_t       process_vcc              = 0;
     uint8_t       process_slc              = 0;
+    uint8_t       process_vcc              = 0;
+    uint8_t       process_frame            = 0;
 
     if(process_hcc != 0) {
         ++_state.core.hcc;
@@ -231,9 +239,6 @@ auto Instance::clock() -> void
             process_slc = 1;
         }
         _state.core.hce = (_state.core.hcc == horizontal_total);
-        if((_state.core.hcc == horizontal_displayed) && (_state.core.slc == maximum_scanline_address) && (_state.core.vac == 0)) {
-            _state.core.mar = ((_state.core.mal + horizontal_displayed) & 0x3fff);
-        }
         if(horizontal_sync_signal != 0) {
             _state.core.hsc = ((_state.core.hsc + 1) & 0x0f);
             if(_state.core.hsc == horizontal_sync_width) {
@@ -242,69 +247,79 @@ auto Instance::clock() -> void
             }
         }
         else {
-            if(_state.core.hcc == horizontal_sync_position) {
+            if((_state.core.hcc == horizontal_sync_position) && (horizontal_sync_width != 0)) {
                 _state.core.hsc = 0;
                 _state.core.hsync_signal  = 1;
             }
         }
     }
     if(process_slc != 0) {
-        if(_state.core.vac != 0) {
-            if(_state.core.vac >= vertical_total_adjust) {
-                _state.core.slc = 0;
-                process_vcc = 1;
-            }
-            else {
-                _state.core.slc = _state.core.vac;
-                ++_state.core.vac;
-            }
+        uint8_t const last_scanline = (_state.core.slc == maximum_scanline_address);
+        uint8_t const last_row      = (_state.core.vcc == vertical_total);
+        if((last_scanline != 0) && ((_state.core.fpe == 0) || (_state.core.fpb != 0))) {
+            _state.core.sae = 0;
         }
-        else if(++_state.core.slc == scanline_total) {
+        if(_state.core.vae != 0) {
+            _state.core.vac = ((_state.core.vac + 1) & 0x1f);
+            process_frame = (_state.core.vac == vertical_total_adjust);
+        }
+        else if((last_scanline != 0) && (last_row != 0)) {
+            _state.core.vac = 0;
+            _state.core.vae = (vertical_total_adjust != 0);
+            process_frame = (vertical_total_adjust == 0);
+        }
+        if(last_scanline != 0) {
             _state.core.slc = 0;
             process_vcc = 1;
         }
         else {
-            _state.core.slc &= 0x1f;
+            _state.core.slc = ((_state.core.slc + 1) & 0x1f);
         }
         if(vertical_sync_signal != 0) {
             _state.core.vsc = ((_state.core.vsc + 1) & 0x0f);
-            if(_state.core.vsc == vertical_sync_width) {
-                _state.core.vsc = 0;
+            if(_state.core.vsc == 0) {
                 _state.core.vsync_signal  = 0;
             }
         }
     }
     if(process_vcc != 0) {
-        if(_state.core.vac != 0) {
-            _state.core.vac = 0;
-            _state.core.vcc = 0;
-            _state.core.mar = (((_state.regs.named.start_address_high << 8) | (_state.regs.named.start_address_low << 0)) & 0x3fff);
-        }
-        else if(++_state.core.vcc == vertical_total) {
-            if(vertical_total_adjust != 0) {
-                _state.core.vac = 1;
-            }
-            else {
-                _state.core.vcc = 0;
-                _state.core.mar = (((_state.regs.named.start_address_high << 8) | (_state.regs.named.start_address_low << 0)) & 0x3fff);
-            }
-        }
-        else {
-            _state.core.vcc &= 0x7f;
-        }
-        if(_state.core.vcc == 0) {
-            _state.core.vde = 1;
-        }
-        if((_state.core.vcc == vertical_sync_position) && (_state.core.vsync_signal == 0)) {
-            _state.core.vsc = 0;
-            _state.core.vsync_signal  = 1;
-        }
+        _state.core.vcc = ((_state.core.vcc + 1) & 0x7f);
+    }
+    if(process_frame != 0) {
+        _state.core.vcc = 0;
+        _state.core.slc = 0;
+        _state.core.vac = 0;
+        _state.core.vae = 0;
+        _state.core.vde = 1;
+        _state.core.fpe = 0;
+        _state.core.fpb ^= (maximum_scanline_address & 0x01);
     }
     if(process_slc != 0) {
-        _state.core.mal = _state.core.mar;
+        if(_state.core.vcc == 0) {
+            _state.core.sae = 1;
+        }
+        if(_state.core.sae != 0) {
+            _state.core.mal = (((_state.regs.named.start_address_high << 8) | (_state.regs.named.start_address_low << 0)) & 0x3fff);
+        }
+        else {
+            _state.core.mal = _state.core.mar;
+        }
+    }
+    if((_state.core.hcc == horizontal_displayed) && (_state.core.slc == maximum_scanline_address)) {
+        _state.core.mar = ((_state.core.mal + horizontal_displayed) & 0x3fff);
     }
     if(_state.core.vcc == vertical_displayed) {
         _state.core.vde = 0;
+    }
+    if(_state.core.vcc != vertical_sync_position) {
+        _state.core.vsm = 0;
+    }
+    else if(_state.core.vsm == 0) {
+        _state.core.vsm = 1;
+        if(_state.core.vsync_signal == 0) {
+            _state.core.vsc = 0;
+            _state.core.vsync_signal  = 1;
+        }
     }
     /* hsync handler */ {
         if(_state.core.hsync_signal != horizontal_sync_signal) {
@@ -318,16 +333,9 @@ auto Instance::clock() -> void
     }
 }
 
-auto Instance::get_index(uint8_t index) -> uint8_t 
+auto Instance::get_status() -> uint8_t
 {
-    uint8_t const is_readable   = (_state.caps.addr & StateTraits::REG_READABLE);
-    uint8_t const register_mask = (_state.mask.addr);
-    uint8_t&      register_data = (_state.regs.named.address_register);
-
-    if(is_readable != 0) {
-        index = (register_data &= register_mask);
-    }
-    return index;
+    return (_state.core.vde == 0 ? StateTraits::STATUS_VBLANK : 0x00);
 }
 
 auto Instance::set_index(uint8_t index) -> uint8_t 
@@ -366,7 +374,19 @@ auto Instance::set_value(uint8_t value) -> uint8_t
         uint8_t const register_mask = (_state.mask.data[address_register]);
         uint8_t&      register_data = (_state.regs.array.data[address_register]);
         if(is_writable != 0) {
+            uint8_t const previous_data = register_data;
             register_data = (value &= register_mask);
+            if(address_register == StateTraits::VERTICAL_TOTAL_ADJUST) {
+                if((previous_data == 0) && (register_data != 0) && (_state.core.hce != 0)) {
+                    _state.core.sae = 1;
+                    _state.core.fpe = 1;
+                }
+            }
+            if(address_register == StateTraits::INTERLACE_MODE_AND_SKEW) {
+                if((previous_data == StateTraits::INTERLACE_VIDEO) && (register_data != StateTraits::INTERLACE_VIDEO)) {
+                    _state.core.fpb &= ~(_state.regs.named.maximum_scanline_address & 0x01);
+                }
+            }
         }
     }
     return value;

@@ -84,9 +84,14 @@ struct State
         uint8_t  vcc; /* vertical char counter   */
         uint8_t  slc; /* scanline counter        */
         uint8_t  vac; /* vertical adjust counter */
+        uint8_t  vae; /* vertical adjust enable  */
         uint8_t  hsc; /* horizontal sync counter */
         uint8_t  vsc; /* vertical sync counter   */
         uint8_t  vde; /* vertical display enable */
+        uint8_t  vsm; /* vertical sync match     */
+        uint8_t  sae; /* start address enable    */
+        uint8_t  fpe; /* frame parity enable     */
+        uint8_t  fpb; /* frame parity bit        */
         uint8_t  hsync_signal;
         uint8_t  vsync_signal;
         uint16_t mar; /* memory address of row   */
@@ -121,7 +126,7 @@ public: // public interface
 
     auto clock() -> void;
 
-    auto get_index(uint8_t index) -> uint8_t;
+    auto get_status() -> uint8_t;
 
     auto set_index(uint8_t index) -> uint8_t;
 

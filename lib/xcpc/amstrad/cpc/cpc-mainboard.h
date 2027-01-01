@@ -175,6 +175,7 @@ public: // public types
     static constexpr uint32_t FLAG_PAUSE  = 0x02;
     static constexpr uint32_t SND_BUFSIZE = 16384;
     static constexpr uint32_t SND_LATENCY = 40; /* in ms */
+    static constexpr uint32_t INT_LATENCY = 4;  /* in t-states */
 
     struct Setup
     {
@@ -221,6 +222,7 @@ public: // public types
         uint32_t cpu_out_cnt; /* cpu output countdown      */
         uint16_t cpu_out_prt; /* cpu output port           */
         uint8_t  cpu_out_val; /* cpu output value          */
+        uint32_t cpu_int_cnt; /* cpu interrupt countdown   */
         uint32_t vdc_clock;   /* vdc clock                 */
         uint32_t vdc_ticks;   /* vdc ticks                 */
         uint32_t psg_clock;   /* psg clock                 */
@@ -285,6 +287,7 @@ private: // private interface
 
     auto write_output(uint16_t port, uint8_t data) -> void;
     auto flush_output() -> void;
+    auto flush_interrupt() -> void;
 
     auto update_vga() -> void;
     auto update_pal() -> void;
