@@ -225,7 +225,7 @@ auto Instance::clock() -> void
     uint8_t const vertical_total_adjust    = (_state.regs.named.vertical_total_adjust    + 0);
     uint8_t const vertical_displayed       = (_state.regs.named.vertical_displayed       + 0);
     uint8_t const vertical_sync_position   = (_state.regs.named.vertical_sync_position   + 0);
-    uint8_t const vertical_sync_signal     = (_state.core.vsync_signal != 0                 );
+    uint8_t       vertical_sync_signal     = (_state.core.vsync_signal != 0                 );
     uint8_t const maximum_scanline_address = (_state.regs.named.maximum_scanline_address + 0);
     uint8_t       process_hcc              = 1;
     uint8_t       process_slc              = 0;
@@ -279,6 +279,8 @@ auto Instance::clock() -> void
             _state.core.vsc = ((_state.core.vsc + 1) & 0x0f);
             if(_state.core.vsc == 0) {
                 _state.core.vsync_signal  = 0;
+                vertical_sync_signal      = 0;
+                static_cast<void>(_interface.vdc_vsync(*this, _state.core.vsync_signal));
             }
         }
     }

@@ -62,6 +62,7 @@ struct BasicTraits
     static constexpr uint8_t  VSYNC_WIDTH = 4;
     static constexpr uint16_t BEAM_X0     = 6;
     static constexpr uint16_t BEAM_Y0     = 2;
+    static constexpr uint16_t BEAM_YMIN   = 128;
     static constexpr uint16_t BEAM_XMAX   = 128;
     static constexpr int      BEAM_CELLS  = 64;
     static constexpr int      PLL_SCALE   = 16;
@@ -271,10 +272,10 @@ struct StateTraits final
 
     static inline auto next_field(State& state) -> void
     {
-        if(state.beam_y > BEAM_Y0) {
+        if(state.beam_y > BEAM_YMIN) {
             next_frame(state, (BEAM_Y0 - 1));
         }
-        else {
+        else if(state.beam_y <= BEAM_Y0) {
             state.beam_y = (BEAM_Y0 - 1);
         }
     }
