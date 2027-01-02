@@ -45,12 +45,20 @@ using KeyboardType = xcpc::KeyboardType;
 
 namespace kbd {
 
+struct PressedKey
+{
+    uint8_t line; /* line of the matrix   */
+    uint8_t data; /* bit, 0 when released */
+    uint8_t mods; /* forged modifiers     */
+};
+
 struct State
 {
     KeyboardType keyboard_type;
     uint8_t      mode;
     uint8_t      line;
     uint8_t      keys[16];
+    PressedKey   pressed_keys[256]; /* indexed by X11 keycode */
 };
 
 }
