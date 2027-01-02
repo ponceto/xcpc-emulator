@@ -455,6 +455,9 @@ struct StateTraits final
         }
         else if(keypag == 0xfe) {
             switch(keysym) {
+                case XK_ISO_Left_Tab:    /* 0xfe20, SHIFT + TAB                   */
+                    SET_KEY(ROW8, BIT4);
+                    break;
                 case XK_dead_grave:      /* 0xfe50, U+0060 GRAVE ACCENT           */
                     SFT_KEY(ROW2, BIT6);
                     break;
@@ -895,12 +898,30 @@ struct StateTraits final
                 case XK_sterling:     /* 0x00a3, U+00A3 POUND SIGN             */
                 //  SFT_KEY(ROW3, BIT0);
                     break;
+                case XK_agrave:       /* 0x00e0, U+00E0 SMALL A WITH GRAVE     */
+                    SET_KEY(ROW4, BIT0);
+                    break;
+                case XK_ccedilla:     /* 0x00e7, U+00E7 SMALL C WITH CEDILLA   */
+                    SET_KEY(ROW4, BIT1);
+                    break;
+                case XK_egrave:       /* 0x00e8, U+00E8 SMALL E WITH GRAVE     */
+                    SET_KEY(ROW5, BIT1);
+                    break;
+                case XK_eacute:       /* 0x00e9, U+00E9 SMALL E WITH ACUTE     */
+                    SET_KEY(ROW8, BIT1);
+                    break;
+                case XK_ugrave:       /* 0x00f9, U+00F9 SMALL U WITH GRAVE     */
+                    SET_KEY(ROW3, BIT4);
+                    break;
                 default:
                     break;
             }
         }
         else if(keypag == 0xfe) {
             switch(keysym) {
+                case XK_ISO_Left_Tab:    /* 0xfe20, SHIFT + TAB                   */
+                    SET_KEY(ROW8, BIT4);
+                    break;
                 case XK_dead_grave:      /* 0xfe50, U+0060 GRAVE ACCENT           */
                     SET_KEY(ROW5, BIT1);
                     break;
