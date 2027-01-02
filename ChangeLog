@@ -6,6 +6,7 @@
 	* Shift-Tab and French accented keys added.
 	* Numeric keypad operators added (/, *, -, +).
 	* Numeric keypad decimal key fixed (keyboard layouts sending a plain period or a comma).
+	* Keys typed with Right Shift or AltGr fixed (modifier sometimes missed).
 
 2026-12-30	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
