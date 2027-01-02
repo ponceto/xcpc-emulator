@@ -41,7 +41,6 @@ struct BasicTraits
 {
     using KeyboardType = kbd::KeyboardType;
     using State        = kbd::State;
-    using PressedKey   = kbd::PressedKey;
     using Instance     = kbd::Instance;
     using Interface    = kbd::Interface;
 
@@ -92,7 +91,6 @@ struct StateTraits final
 
     static inline auto reset(State& state) -> void
     {
-        state.mode &= 0;
         state.line &= 0;
         for(auto& keys : state.keys) {
             keys |= 0xff;
@@ -101,11 +99,6 @@ struct StateTraits final
             hidden_keys &= 0;
         }
         state.read_modifiers |= 0xff;
-        for(auto& pressed_key : state.pressed_keys) {
-            pressed_key.line &= 0;
-            pressed_key.data &= 0;
-            pressed_key.mods &= 0;
-        }
     }
 
     static inline auto clock(State& state) -> void
@@ -1091,27 +1084,9 @@ struct StateTraits final
         }
     }
 
-    static inline auto release_key(State& state, const unsigned int keycode) -> void
+    static inline auto decode_key(State& state, const XKeyEvent& event, uint8_t& line, uint8_t& data, uint8_t& modifiers) -> void
     {
-        if((keycode < countof(state.pressed_keys)) && (state.pressed_keys[keycode].data != 0x00)) {
-            PressedKey& pressed_key(state.pressed_keys[keycode]);
-            if(pressed_key.mods & BIT0) {
-                state.keys[ROW2] |=  BIT5;
-            }
-            if(pressed_key.mods & BIT1) {
-                state.keys[ROW2] |=  BIT7;
-            }
-            state.keys[pressed_key.line] |=  pressed_key.data;
-            state.hidden_keys[pressed_key.line] &= ~pressed_key.data;
-            pressed_key.data = 0x00;
-        }
-    }
-
-    static inline auto on_key_press(State& state, const XKeyEvent& event) -> void
-    {
-        uint8_t line = 0xff;
-        uint8_t data = 0x00;
-        uint8_t mods = ~(state.keys[0x0f]);
+        uint8_t mods = 0x00;
 
         switch(state.keyboard_type) {
             case XCPC_KEYBOARD_TYPE_ENGLISH:
@@ -1124,33 +1099,42 @@ struct StateTraits final
                 decode_english(state, event, line, data, mods);
                 break;
         }
-        const bool is_pressed = ((line <= 0x0f) && ((state.keys[line] & data) == 0x00));
-        release_key(state, event.keycode);
+        if(mods & BIT0) {
+            modifiers |= BIT5;
+        }
+        if(mods & BIT1) {
+            modifiers |= BIT7;
+        }
+    }
+
+    static inline auto on_key_press(State& state, const XKeyEvent& event) -> void
+    {
+        uint8_t line      = 0xff;
+        uint8_t data      = 0x00;
+        uint8_t modifiers = 0x00;
+
+        decode_key(state, event, line, data, modifiers);
         if((line <= 0x0f) && (data != 0x00)) {
-            uint8_t modifiers = 0x00;
-            if(mods & BIT0) {
-                modifiers |= BIT5;
-            }
-            if(mods & BIT1) {
-                modifiers |= BIT7;
-            }
-            if((is_pressed == false) && ((state.read_modifiers & modifiers) != 0x00)) {
+            if(((state.keys[line] & data) != 0x00) && ((state.read_modifiers & modifiers) != 0x00)) {
                 state.hidden_keys[line] |= data;
             }
             state.keys[ROW2] &= ~modifiers;
             state.keys[line] &= ~data;
-            state.keys[0x0f]  = ~mods;
-            if(event.keycode < countof(state.pressed_keys)) {
-                state.pressed_keys[event.keycode].line = line;
-                state.pressed_keys[event.keycode].data = data;
-                state.pressed_keys[event.keycode].mods = (mods & 0x03);
-            }
         }
     }
 
     static inline auto on_key_release(State& state, const XKeyEvent& event) -> void
     {
-        release_key(state, event.keycode);
+        uint8_t line      = 0xff;
+        uint8_t data      = 0x00;
+        uint8_t modifiers = 0x00;
+
+        decode_key(state, event, line, data, modifiers);
+        if((line <= 0x0f) && (data != 0x00)) {
+            state.keys[ROW2]        |=  modifiers;
+            state.keys[line]        |=  data;
+            state.hidden_keys[line] &= ~data;
+        }
     }
 
     static inline auto on_button_press(State& state, const XButtonEvent& event) -> void

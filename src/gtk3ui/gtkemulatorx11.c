@@ -336,6 +336,9 @@ static gboolean impl_widget_key_press_event(GtkWidget* widget, GdkEventKey* even
     }
     /* update keyboard */ {
         if(x11_event.xkey.keycode < countof(self->keyboard.keys)) {
+            if(self->keyboard.keys[x11_event.xkey.keycode] != 0) {
+                x11_event.xkey.state = (self->keyboard.keys[x11_event.xkey.keycode] & ~AnyModifier);
+            }
             self->keyboard.keys[x11_event.xkey.keycode] = (x11_event.xkey.state | AnyModifier);
         }
     }
@@ -389,6 +392,9 @@ static gboolean impl_widget_key_release_event(GtkWidget* widget, GdkEventKey* ev
     }
     /* update keyboard */ {
         if(x11_event.xkey.keycode < countof(self->keyboard.keys)) {
+            if(self->keyboard.keys[x11_event.xkey.keycode] != 0) {
+                x11_event.xkey.state = (self->keyboard.keys[x11_event.xkey.keycode] & ~AnyModifier);
+            }
             self->keyboard.keys[x11_event.xkey.keycode] = 0;
         }
     }
