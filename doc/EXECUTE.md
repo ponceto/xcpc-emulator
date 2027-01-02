@@ -178,6 +178,8 @@ Some Hotkeys/shortcuts are available:
 
 `Left Shift`, `Left Control` and `Left Alt` are the `SHIFT`, `CONTROL` and `COPY` keys of the emulated machine. The right modifiers (`Right Shift`, `Right Control`, `AltGr`, ...) are not sent to it: use them to type the characters that need a modifier on your keyboard (e.g. `@` with `AltGr` on an `AZERTY` keyboard), which Xcpc then types on the emulated keyboard.
 
+Note: the French firmware draws some characters as the accented letters of the French keyboard: `@` as `à`, `\` as `ç`, `{` as `é`, `|` as `ù` and `}` as `è`. Only the drawing changes, not the character code: `PRINT ASC("@")` still displays `64`, and an RSX command typed with `|` appears with `ù`. The `£` character can be displayed with `PRINT CHR$(163)`, but no key of the French firmware types it.
+
 If you don't have a joystick or if joystick support is not available at compilation time, a joystick emulator is provided:
 
   - `Home` or `End` for toggling the joystick emulation, or `Input > Joystick emulation > Enable` (or `Disable`). The choice is remembered in `xcpc.conf` for the next sessions. The `JOYEMU` indicator of the status bar is lit on a green background while it is enabled, and dimmed otherwise.
@@ -217,4 +219,6 @@ Every disk image goes to drive A (use `--drive1` or `F8` for drive B).
 Note: Disk images are opened read-write: whatever the emulated machine writes, including a FORMAT, is saved into the file given to `--drive0` or `--drive1`, inserted from the menu or dropped on the window (a `.dsk` is modified in place, a `.dsk.gz` is rewritten when the image is closed). Always work on a copy of your disk images: a copy-protected program whose check fails may reformat the whole disk.
 
 Note: `.dsk.bz2` images and files that are not writable are opened read-only. A zip archive is opened read-only and the alphabetically-first `.dsk` member is loaded automatically; writes back to the archive are not supported (extract the disk first if you need to save changes).
+
+Note: to exchange files between a disk image and your computer, use a dedicated tool such as [cpmtools](https://www.moria.de/~michael/cpmtools/) and refer to its documentation. Remove the disk from the emulator first.
 
