@@ -527,8 +527,20 @@ struct StateTraits final
                 case XK_KP_Delete:
                     SET_KEY(ROW9, BIT4);
                     break;
+                case XK_KP_Multiply:
+                    SFT_KEY(ROW3, BIT5);
+                    break;
+                case XK_KP_Add:
+                    SFT_KEY(ROW3, BIT4);
+                    break;
+                case XK_KP_Subtract:
+                    SET_KEY(ROW3, BIT1);
+                    break;
                 case XK_KP_Decimal:
                     SET_KEY(ROW0, BIT7);
+                    break;
+                case XK_KP_Divide:
+                    SET_KEY(ROW3, BIT6);
                     break;
                 case XK_KP_0:
                     SET_KEY(ROW1, BIT7);
@@ -991,8 +1003,20 @@ struct StateTraits final
                 case XK_KP_Delete:
                     SET_KEY(ROW9, BIT4);
                     break;
+                case XK_KP_Multiply:
+                    SET_KEY(ROW2, BIT1);
+                    break;
+                case XK_KP_Add:
+                    SFT_KEY(ROW3, BIT6);
+                    break;
+                case XK_KP_Subtract:
+                    SET_KEY(ROW3, BIT0);
+                    break;
                 case XK_KP_Decimal:
                     SET_KEY(ROW0, BIT7);
+                    break;
+                case XK_KP_Divide:
+                    SFT_KEY(ROW3, BIT7);
                     break;
                 case XK_KP_0:
                     SET_KEY(ROW1, BIT7);
