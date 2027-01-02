@@ -158,6 +158,10 @@ struct StateTraits final
         };
 
         buflen = ::XLookupString(const_cast<XKeyEvent*>(&event), buffer, buflen, &keysym, nullptr);
+        if(((keysym == XK_period) || (keysym == XK_comma))
+        && (::XLookupKeysym(const_cast<XKeyEvent*>(&event), 0) == XK_KP_Delete)) {
+            keysym = XK_KP_Decimal;
+        }
         keypag = (keysym >> 8);
         if(keypag == 0x00) {
             switch(keysym) {
@@ -536,6 +540,9 @@ struct StateTraits final
                 case XK_KP_Subtract:
                     SET_KEY(ROW3, BIT1);
                     break;
+                case XK_KP_Separator:
+                    SET_KEY(ROW0, BIT7);
+                    break;
                 case XK_KP_Decimal:
                     SET_KEY(ROW0, BIT7);
                     break;
@@ -619,6 +626,10 @@ struct StateTraits final
         };
 
         buflen = ::XLookupString(const_cast<XKeyEvent*>(&event), buffer, buflen, &keysym, nullptr);
+        if(((keysym == XK_period) || (keysym == XK_comma))
+        && (::XLookupKeysym(const_cast<XKeyEvent*>(&event), 0) == XK_KP_Delete)) {
+            keysym = XK_KP_Decimal;
+        }
         keypag = (keysym >> 8);
         if(keypag == 0x00) {
             switch(keysym) {
@@ -1011,6 +1022,9 @@ struct StateTraits final
                     break;
                 case XK_KP_Subtract:
                     SET_KEY(ROW3, BIT0);
+                    break;
+                case XK_KP_Separator:
+                    SET_KEY(ROW0, BIT7);
                     break;
                 case XK_KP_Decimal:
                     SET_KEY(ROW0, BIT7);
