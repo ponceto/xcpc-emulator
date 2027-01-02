@@ -1,6 +1,7 @@
 2027-01-02	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
 	* CRTC type 1 emulation added.
+	* CRTC back-to-back vertical synchronizations fixed (split picture in Druid II).
 	* PSG envelope, noise period and reset state fixed.
 	* Stuck keys fixed (Shift released before the key).
 	* Shift-Tab and French accented keys added.
