@@ -97,6 +97,10 @@ struct StateTraits final
         for(auto& keys : state.keys) {
             keys |= 0xff;
         }
+        for(auto& hidden_keys : state.hidden_keys) {
+            hidden_keys &= 0;
+        }
+        state.read_modifiers |= 0xff;
         for(auto& pressed_key : state.pressed_keys) {
             pressed_key.line &= 0;
             pressed_key.data &= 0;
@@ -121,7 +125,14 @@ struct StateTraits final
     static inline auto get_data(State& state, uint8_t data) -> uint8_t
     {
         if(state.line < 16) {
-            data = state.keys[state.line];
+            if(state.line == ROW2) {
+                for(auto& hidden_keys : state.hidden_keys) {
+                    hidden_keys &= 0;
+                }
+                state.read_modifiers = state.keys[ROW2];
+            }
+            data = (state.keys[state.line] | state.hidden_keys[state.line]);
+            state.hidden_keys[state.line] &= 0;
         }
         else {
             data = 0xff;
@@ -1091,6 +1102,7 @@ struct StateTraits final
                 state.keys[ROW2] |=  BIT7;
             }
             state.keys[pressed_key.line] |=  pressed_key.data;
+            state.hidden_keys[pressed_key.line] &= ~pressed_key.data;
             pressed_key.data = 0x00;
         }
     }
@@ -1101,7 +1113,6 @@ struct StateTraits final
         uint8_t data = 0x00;
         uint8_t mods = ~(state.keys[0x0f]);
 
-        release_key(state, event.keycode);
         switch(state.keyboard_type) {
             case XCPC_KEYBOARD_TYPE_ENGLISH:
                 decode_english(state, event, line, data, mods);
@@ -1113,13 +1124,20 @@ struct StateTraits final
                 decode_english(state, event, line, data, mods);
                 break;
         }
+        const bool is_pressed = ((line <= 0x0f) && ((state.keys[line] & data) == 0x00));
+        release_key(state, event.keycode);
         if((line <= 0x0f) && (data != 0x00)) {
+            uint8_t modifiers = 0x00;
             if(mods & BIT0) {
-                state.keys[ROW2] &= ~BIT5;
+                modifiers |= BIT5;
             }
             if(mods & BIT1) {
-                state.keys[ROW2] &= ~BIT7;
+                modifiers |= BIT7;
             }
+            if((is_pressed == false) && ((state.read_modifiers & modifiers) != 0x00)) {
+                state.hidden_keys[line] |= data;
+            }
+            state.keys[ROW2] &= ~modifiers;
             state.keys[line] &= ~data;
             state.keys[0x0f]  = ~mods;
             if(event.keycode < countof(state.pressed_keys)) {
