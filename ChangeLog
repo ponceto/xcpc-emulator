@@ -1,3 +1,12 @@
+2027-01-02	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
+
+	* CRTC type 1 emulation added.
+	* PSG envelope, noise period and reset state fixed.
+	* Stuck keys fixed (Shift released before the key).
+	* Shift-Tab and French accented keys added.
+	* Numeric keypad operators added (/, *, -, +).
+	* Numeric keypad decimal key fixed (keyboard layouts sending a plain period or a comma).
+
 2026-12-30	Olivier Poncet <olivier.poncet@xcpc-emulator.net>
 
 	* Display rendering rewritten, accurate to the microsecond (mid-line ink, border and CRTC changes).
